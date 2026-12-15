@@ -1,0 +1,6 @@
+{
+  "name": "JAPA — Multi-City 3D Living World (TRC Module)",
+  "description": "An interactive, multi-city 3D open-world human-life simulation module for The Remnant Clan (TRC), featuring Lagos, London, and Atlanta districts, drivable vehicles, enterable furnished interiors, and dynamic day/night atmosphere.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

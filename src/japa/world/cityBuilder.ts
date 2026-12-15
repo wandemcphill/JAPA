@@ -1,0 +1,871 @@
+import * as THREE from 'three';
+import {
+  AABB2D,
+  AraVehicleSpec,
+  BuildingDoorConfig,
+  CityConfig,
+  InteractablePoint,
+  WorldCharacterConfig,
+} from '../contracts/types';
+import { makeBuildingAABB } from '../sim/collision';
+import { createVehicleState, VehicleRuntimeState } from '../sim/vehiclePhysics';
+import {
+  JAPA_GLB_ASSETS,
+  ModelFitSpec,
+  UpgradeableAssetSlot,
+} from './assetModelLoader';
+import { ArticulatedHumanRig, createArticulatedHuman } from './humanCharacter';
+import { createStorefrontSignTexture, ProceduralTexturePack } from './textures';
+import { createVehicleRig, VehicleVisualRig } from './vehicles';
+
+export interface ActiveWorldNpc {
+  config: WorldCharacterConfig;
+  rig: ArticulatedHumanRig;
+  x: number;
+  z: number;
+  heading: number;
+  waypointIndex: number;
+  pauseTimer: number;
+  greetWaveTimer: number;
+}
+
+export interface ActiveVehicleInstance {
+  configIndex: number;
+  vehicleId: string;
+  displayName: string;
+  profileId: string;
+  araVehicle?: AraVehicleSpec;
+  state: VehicleRuntimeState;
+  rig: VehicleVisualRig;
+}
+
+export interface BuiltCityDistrict {
+  city: CityConfig;
+  group: THREE.Group;
+  colliders: AABB2D[];
+  staticInteractables: InteractablePoint[];
+  vehicles: ActiveVehicleInstance[];
+  npcs: ActiveWorldNpc[];
+  nightLampMats: THREE.MeshStandardMaterial[];
+  windowGlowMats: THREE.MeshStandardMaterial[];
+  nightPointLights: THREE.PointLight[];
+  roadMaterial: THREE.MeshStandardMaterial;
+  upgradeSlots: UpgradeableAssetSlot[];
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  dispose: () => void;
+}
+
+function createRegionalTree(
+  style: CityConfig['treeStyle'],
+  trunkMat: THREE.Material,
+  foliageMat: THREE.Material,
+  accentFoliageMat: THREE.Material,
+  scale = 1,
+): THREE.Group {
+  const tree = new THREE.Group();
+
+  if (style === 'royal_palm') {
+    // Segmented tall tropical palm with curved crown & 6 radiating fronds
+    const trunkLower = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 3.0, 9), trunkMat);
+    trunkLower.position.y = 1.5;
+    trunkLower.castShadow = true;
+    const trunkUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 2.8, 9), trunkMat);
+    trunkUpper.position.set(0.12, 4.3, 0);
+    trunkUpper.rotation.z = -0.06;
+    trunkUpper.castShadow = true;
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.15, 0.75, 8), accentFoliageMat);
+    crown.position.set(0.2, 5.85, 0);
+    tree.add(trunkLower, trunkUpper, crown);
+
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * Math.PI * 2;
+      const frondGroup = new THREE.Group();
+      frondGroup.position.set(0.2, 6.1, 0);
+      frondGroup.rotation.y = angle;
+      const blade1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 1.55), foliageMat);
+      blade1.position.set(0, 0.22, 0.75);
+      blade1.rotation.x = -0.25;
+      const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 1.35), accentFoliageMat);
+      blade2.position.set(0, -0.02, 1.95);
+      blade2.rotation.x = 0.42;
+      frondGroup.add(blade1, blade2);
+      tree.add(frondGroup);
+    }
+  } else if (style === 'london_plane') {
+    // Broad urban deciduous London plane tree with mottled bark & layered canopy
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 3.2, 10), trunkMat);
+    trunk.position.y = 1.6;
+    trunk.castShadow = true;
+    const branchL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.15, 1.8, 8), trunkMat);
+    branchL.position.set(-0.55, 3.4, 0.2);
+    branchL.rotation.z = 0.55;
+    const branchR = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.15, 1.8, 8), trunkMat);
+    branchR.position.set(0.55, 3.5, -0.2);
+    branchR.rotation.z = -0.5;
+    const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.7, 1), foliageMat);
+    c1.position.set(0, 4.9, 0);
+    c1.scale.set(1.15, 0.92, 1.1);
+    c1.castShadow = true;
+    const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.25, 1), accentFoliageMat);
+    c2.position.set(-0.95, 4.35, 0.55);
+    const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 1), foliageMat);
+    c3.position.set(0.95, 4.45, -0.45);
+    tree.add(trunk, branchL, branchR, c1, c2, c3);
+  } else {
+    // Southern Oak: wide spreading canopy with sturdy trunk
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 2.7, 10), trunkMat);
+    trunk.position.y = 1.35;
+    trunk.castShadow = true;
+    const cMain = new THREE.Mesh(new THREE.DodecahedronGeometry(2.05, 1), foliageMat);
+    cMain.position.set(0, 4.3, 0);
+    cMain.scale.set(1.3, 0.82, 1.25);
+    cMain.castShadow = true;
+    const cSideA = new THREE.Mesh(new THREE.DodecahedronGeometry(1.35, 1), accentFoliageMat);
+    cSideA.position.set(1.2, 3.85, 0.65);
+    const cSideB = new THREE.Mesh(new THREE.DodecahedronGeometry(1.3, 1), foliageMat);
+    cSideB.position.set(-1.15, 3.9, -0.55);
+    tree.add(trunk, cMain, cSideA, cSideB);
+  }
+
+  tree.scale.setScalar(scale);
+  return tree;
+}
+
+function buildEnterableBuilding(
+  city: CityConfig,
+  b: BuildingDoorConfig,
+  textures: ProceduralTexturePack,
+  windowGlowMat: THREE.MeshStandardMaterial,
+  disposableTex: THREE.Texture[],
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = b.buildingId;
+  const { x, z, width, depth, height, floors } = b.footprint;
+  group.position.set(x, 0, z);
+
+  // Facing direction toward main boulevard (x = 0)
+  const facingDir = x < 0 ? 1 : -1;
+
+  const useBrick = city.architectureStyle === 'georgian_brick' || (city.architectureStyle === 'piedmont_midrise' && b.interiorType === 'residence');
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: b.facadeColor,
+    map: useBrick ? textures.brickMap : textures.stuccoMap,
+    ...(useBrick ? { bumpMap: textures.brickBump, bumpScale: 0.04 } : {}),
+    roughness: useBrick ? 0.82 : 0.72,
+    metalness: 0.05,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: b.trimColor,
+    roughness: 0.52,
+    metalness: 0.18,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: city.architectureStyle === 'georgian_brick' ? 0x353940 : 0x5c5b58,
+    roughness: 0.85,
+  });
+
+  // Ground-floor stone plinth + main volume
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(width + 0.25, 0.55, depth + 0.25), trimMat);
+  plinth.position.y = 0.275;
+  plinth.receiveShadow = true;
+
+  const mainMass = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), wallMat);
+  mainMass.position.y = height / 2;
+  mainMass.castShadow = true;
+  mainMass.receiveShadow = true;
+  group.add(plinth, mainMass);
+
+  // Architectural cornice & rooftop parapet + HVAC/water-tank silhouette details
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(width + 0.5, 0.45, depth + 0.5), trimMat);
+  cornice.position.y = height + 0.2;
+  const parapet = new THREE.Mesh(new THREE.BoxGeometry(width - 0.3, 0.65, depth - 0.3), roofMat);
+  parapet.position.y = height + 0.42;
+  const hvac = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.28, 0.95, depth * 0.24),
+    new THREE.MeshStandardMaterial({ color: 0x6b727a, roughness: 0.6, metalness: 0.4 }),
+  );
+  hvac.position.set(-facingDir * width * 0.16, height + 1.15, -depth * 0.15);
+  group.add(cornice, parapet, hvac);
+
+  // Horizontal floor bands + recessed window bays on street-facing facade
+  const faceX = facingDir * (width / 2 + 0.06);
+  const floorHeight = height / floors;
+  const cols = 3;
+  const colSpacing = depth / (cols + 0.6);
+
+  for (let f = 1; f < floors; f++) {
+    const bandY = f * floorHeight;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, depth + 0.22), trimMat);
+    band.position.set(facingDir * (width / 2), bandY, 0);
+    group.add(band);
+
+    for (let c = 0; c < cols; c++) {
+      const wz = (c - (cols - 1) / 2) * colSpacing;
+      const wy = bandY + floorHeight * 0.52;
+      const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 1.35), trimMat);
+      winFrame.position.set(faceX, wy, wz);
+      const winPane = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.32, 1.12), windowGlowMat);
+      winPane.position.set(faceX + facingDir * 0.02, wy, wz);
+      group.add(winFrame, winPane);
+
+      // Balconies for Lagos tropical modern or Georgian window sills
+      if (city.architectureStyle === 'tropical_modern' && b.interiorType === 'residence') {
+        const balcSlab = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 1.7), trimMat);
+        balcSlab.position.set(faceX + facingDir * 0.35, wy - 0.78, wz);
+        const balcRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.65, 1.68), trimMat);
+        balcRail.position.set(faceX + facingDir * 0.68, wy - 0.42, wz);
+        group.add(balcSlab, balcRail);
+      }
+    }
+  }
+
+  // Ground-floor framed entrance doorway + awning + readable storefront sign
+  const doorSurround = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.85, 2.3), trimMat);
+  doorSurround.position.set(faceX, 1.48, 0);
+  const doorLeaf = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 2.55, 1.75),
+    new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.48, metalness: 0.15 }),
+  );
+  doorLeaf.position.set(faceX + facingDir * 0.02, 1.32, 0);
+  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.65, 1.1), windowGlowMat);
+  doorGlass.position.set(faceX + facingDir * 0.03, 1.55, 0);
+
+  // Subtle warm porch entrance threshold step + welcoming awning
+  const step = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 2.4), trimMat);
+  step.position.set(faceX + facingDir * 0.42, 0.08, 0);
+  const awningMat = new THREE.MeshStandardMaterial({
+    color: b.awningColor ?? b.trimColor,
+    roughness: 0.72,
+  });
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.22, 3.8), awningMat);
+  awning.position.set(faceX + facingDir * 0.62, 3.12, 0);
+  awning.rotation.z = facingDir * -0.18;
+
+  // Storefront / building name plaque
+  const subtitle =
+    b.interiorType === 'residence'
+      ? 'ENTERABLE RESIDENCE · PRESS E'
+      : b.interiorType === 'cafe_shop'
+        ? 'CAFÉ & MARKET · PRESS E'
+        : 'OFFICE SUITE · PRESS E';
+  const signTex = createStorefrontSignTexture(b.name, subtitle, '#191d24', '#f4ede0');
+  disposableTex.push(signTex);
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.4, 1.05),
+    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 }),
+  );
+  signMesh.position.set(faceX + facingDir * 0.18, 3.9, 0);
+  signMesh.rotation.y = facingDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+  // Ground-floor display windows flanking the entrance
+  [-3.2, 3.2].forEach((wz) => {
+    const gFrame = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.15, 2.2), trimMat);
+    gFrame.position.set(faceX, 1.55, wz);
+    const gPane = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.9, 1.95), windowGlowMat);
+    gPane.position.set(faceX + facingDir * 0.02, 1.55, wz);
+    group.add(gFrame, gPane);
+  });
+
+  group.add(doorSurround, doorLeaf, doorGlass, step, awning, signMesh);
+  return group;
+}
+
+export function buildCityDistrict(
+  city: CityConfig,
+  textures: ProceduralTexturePack,
+): BuiltCityDistrict {
+  const group = new THREE.Group();
+  group.name = `district:${city.districtId}`;
+
+  const colliders: AABB2D[] = [];
+  const staticInteractables: InteractablePoint[] = [];
+  const nightLampMats: THREE.MeshStandardMaterial[] = [];
+  const windowGlowMats: THREE.MeshStandardMaterial[] = [];
+  const nightPointLights: THREE.PointLight[] = [];
+  const disposableTex: THREE.Texture[] = [];
+  const upgradeSlots: UpgradeableAssetSlot[] = [];
+
+  const registerUpgradeSlot = (
+    id: string,
+    hostGroup: THREE.Group,
+    fallbackGroup: THREE.Group,
+    spec: ModelFitSpec,
+  ) => {
+    upgradeSlots.push({ id, hostGroup, fallbackGroup, spec });
+  };
+
+  // Shared emissive materials modulated by time-of-day
+  const sharedWindowGlow = new THREE.MeshStandardMaterial({
+    color: 0x3b5369,
+    emissive: 0xffd79a,
+    emissiveIntensity: 0.15,
+    roughness: 0.16,
+    metalness: 0.55,
+  });
+  windowGlowMats.push(sharedWindowGlow);
+
+  const sharedLampGlow = new THREE.MeshStandardMaterial({
+    color: 0xfff5db,
+    emissive: city.lighting.streetLampColor,
+    emissiveIntensity: 0.25,
+    roughness: 0.2,
+  });
+  nightLampMats.push(sharedLampGlow);
+
+  // 1. Extended natural ground plane (320m x 320m blending into horizon fog)
+  const groundMat = new THREE.MeshStandardMaterial({
+    color: city.groundColor,
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  // 2. Connected Road Network (North-South Main Boulevard + East-West Cross Street + Junction)
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: textures.asphaltMap,
+    bumpMap: textures.asphaltBump,
+    bumpScale: 0.02,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+
+  const mainRoad = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 160), roadMat);
+  mainRoad.rotation.x = -Math.PI / 2;
+  mainRoad.position.y = 0.02;
+  mainRoad.receiveShadow = true;
+  group.add(mainRoad);
+
+  const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(160, 12.5), roadMat);
+  crossRoad.rotation.x = -Math.PI / 2;
+  crossRoad.position.set(0, 0.025, -30);
+  crossRoad.receiveShadow = true;
+  group.add(crossRoad);
+
+  // City-specific road markings (y = 0.048, zero Z-fighting)
+  const whiteLineMat = new THREE.MeshStandardMaterial({ color: 0xe6e4dc, roughness: 0.65 });
+  const yellowLineMat = new THREE.MeshStandardMaterial({ color: 0xe3b338, roughness: 0.65 });
+
+  if (city.roadMarkingStyle === 'us_double_yellow') {
+    [-0.14, 0.14].forEach((lx) => {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 72), yellowLineMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(lx, 0.048, 12);
+      group.add(line);
+    });
+  } else {
+    for (let z = -20; z <= 42; z += 5.5) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 2.6), whiteLineMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(0, 0.048, z);
+      group.add(dash);
+    }
+  }
+
+  // Pedestrian zebra crosswalk at z = -22 and z = 22
+  [-22, 22].forEach((cz) => {
+    for (let sx = -5.2; sx <= 5.2; sx += 1.3) {
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 2.8), whiteLineMat);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(sx, 0.05, cz);
+      group.add(stripe);
+    }
+  });
+
+  // 3. Elevated Sidewalks with Curbs flanking the boulevard
+  const swMat = new THREE.MeshStandardMaterial({
+    color: city.sidewalkColor,
+    map: textures.sidewalkMap,
+    roughness: 0.88,
+    metalness: 0.03,
+  });
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x8d8981, roughness: 0.85 });
+
+  // West & East sidewalks south of crossroad (z = -23.5 to +48)
+  [-9.75, 9.75].forEach((sx) => {
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.14, 72), swMat);
+    sw.position.set(sx, 0.07, 12.5);
+    sw.receiveShadow = true;
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 72), curbMat);
+    curb.position.set(sx > 0 ? 6.85 : -6.85, 0.08, 12.5);
+    group.add(sw, curb);
+  });
+
+  // North sidewalks past crossroad
+  [-9.75, 9.75].forEach((sx) => {
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.14, 42), swMat);
+    sw.position.set(sx, 0.07, -57.5);
+    sw.receiveShadow = true;
+    group.add(sw);
+  });
+
+  // 4. Enterable Buildings (with doorway interactions + collision footprints)
+  for (const b of city.buildings) {
+    const bMesh = buildEnterableBuilding(city, b, textures, sharedWindowGlow, disposableTex);
+    group.add(bMesh);
+    colliders.push(makeBuildingAABB(b.buildingId, b.footprint.x, b.footprint.z, b.footprint.width, b.footprint.depth, b.footprint.height));
+
+    staticInteractables.push({
+      interactionId: `japa:${city.cityId}:${b.buildingId}:door_enter`,
+      type: 'enter_building',
+      label: b.name,
+      actionVerb: 'Enter',
+      position: b.exteriorDoorPos,
+      radius: 2.8,
+      targetId: b.buildingId,
+    });
+  }
+
+  // 5. Contextual Urban Backdrop Buildings (Quaternius CC0 multi-story architecture + instant fallbacks)
+  const backdropSpecs = [
+    { x: 19, z: -13, w: 12, d: 12, h: 15, c: city.architectureStyle === 'georgian_brick' ? 0x7a4236 : 0xb8c0c8 },
+    { x: -19, z: 24, w: 12, d: 11, h: 10.5, c: city.architectureStyle === 'tropical_modern' ? 0xdec8a4 : 0x9c8f82 },
+    { x: 19, z: 25, w: 12, d: 11, h: 13.5, c: city.architectureStyle === 'piedmont_midrise' ? 0x9e5e48 : 0xc2b8a8 },
+    { x: -20, z: -48, w: 14, d: 13, h: 24, c: 0x8998a8 },
+    { x: 20, z: -48, w: 15, d: 13, h: 28, c: 0x9fa8b2 },
+    { x: 0, z: -64, w: 22, d: 14, h: 34, c: city.architectureStyle === 'tropical_modern' ? 0x7c9cb8 : 0x7d848d },
+    { x: -42, z: -18, w: 16, d: 16, h: 21, c: 0x8f8a82 },
+    { x: 42, z: -12, w: 16, d: 16, h: 19, c: 0x9a9186 },
+  ];
+
+  const cityBackdropUrls: string[] =
+    city.cityId === 'london'
+      ? [
+          JAPA_GLB_ASSETS.q4StoryWide,
+          JAPA_GLB_ASSETS.q2StorySign,
+          JAPA_GLB_ASSETS.q3StoryBalcony,
+          JAPA_GLB_ASSETS.qBuilding4,
+          JAPA_GLB_ASSETS.q4StoryCenter,
+          JAPA_GLB_ASSETS.q6StoryStack,
+          JAPA_GLB_ASSETS.qBuilding1Large,
+          JAPA_GLB_ASSETS.qBuilding2Large,
+        ]
+      : city.cityId === 'atlanta'
+        ? [
+            JAPA_GLB_ASSETS.qBuilding3Big,
+            JAPA_GLB_ASSETS.q3StoryBalcony,
+            JAPA_GLB_ASSETS.q4StoryWide,
+            JAPA_GLB_ASSETS.qBuilding1Large,
+            JAPA_GLB_ASSETS.q6StoryStack,
+            JAPA_GLB_ASSETS.qBuilding2Large,
+            JAPA_GLB_ASSETS.q4StoryCenter,
+            JAPA_GLB_ASSETS.qBuilding4,
+          ]
+        : [
+            JAPA_GLB_ASSETS.q3StoryBalcony,
+            JAPA_GLB_ASSETS.q2StoryBalcony,
+            JAPA_GLB_ASSETS.q4StoryCenter,
+            JAPA_GLB_ASSETS.q6StoryStack,
+            JAPA_GLB_ASSETS.qBuilding2Large,
+            JAPA_GLB_ASSETS.qBuilding1Large,
+            JAPA_GLB_ASSETS.q4StoryWide,
+            JAPA_GLB_ASSETS.qBuilding3Big,
+          ];
+
+  backdropSpecs.forEach((bs, idx) => {
+    const bMat = new THREE.MeshStandardMaterial({
+      color: bs.c,
+      map: textures.towerFacadeMap,
+      emissive: 0xffe4b3,
+      emissiveMap: textures.towerEmissiveMap,
+      emissiveIntensity: 0.12,
+      roughness: 0.56,
+      metalness: 0.22,
+    });
+    windowGlowMats.push(bMat);
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.52, metalness: 0.25 });
+
+    const host = new THREE.Group();
+    host.position.set(bs.x, 0, bs.z);
+    const fallback = new THREE.Group();
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(bs.w, bs.h, bs.d), bMat);
+    body.position.set(0, bs.h / 2, 0);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(bs.w + 0.5, 0.6, bs.d + 0.5), trimMat);
+    crown.position.set(0, bs.h + 0.3, 0);
+    const roofPenthouse = new THREE.Mesh(new THREE.BoxGeometry(bs.w * 0.55, 1.8, bs.d * 0.55), trimMat);
+    roofPenthouse.position.set(0, bs.h + 1.2, 0);
+    fallback.add(body, crown, roofPenthouse);
+    host.add(fallback);
+    group.add(host);
+    colliders.push(makeBuildingAABB(`backdrop_${idx}`, bs.x, bs.z, bs.w, bs.d, bs.h));
+
+    const rotY = bs.x < -10 ? Math.PI / 2 : bs.x > 10 ? -Math.PI / 2 : 0;
+    const rotated90 = Math.abs(rotY) > 0.1;
+    registerUpgradeSlot(`backdrop_${idx}`, host, fallback, {
+      url: cityBackdropUrls[idx % cityBackdropUrls.length],
+      fitMode: 'footprint',
+      targetWidth: rotated90 ? bs.d : bs.w,
+      targetHeight: bs.h,
+      targetDepth: rotated90 ? bs.w : bs.d,
+      rotationY: rotY,
+    });
+  });
+
+  // 6. Streetlamps, Benches, Planters, Regional Trees & Urban Street Landmarks
+  const poleMat = new THREE.MeshStandardMaterial({
+    color: city.architectureStyle === 'georgian_brick' ? 0x1b2024 : 0x4b535c,
+    roughness: 0.42,
+    metalness: 0.68,
+  });
+  const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x7c5434, roughness: 0.68 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x624d3b, roughness: 0.9 });
+  const foliageMat = new THREE.MeshStandardMaterial({
+    color: city.treeStyle === 'royal_palm' ? 0x3b7a3e : city.treeStyle === 'london_plane' ? 0x4d7341 : 0x3f6b3c,
+    roughness: 0.82,
+  });
+  const accentFoliageMat = new THREE.MeshStandardMaterial({
+    color: city.treeStyle === 'royal_palm' ? 0x4e9146 : 0x5d854a,
+    roughness: 0.85,
+  });
+
+  const lampZCoords = [-18, -4, 10, 24];
+  lampZCoords.forEach((lz, i) => {
+    [-7.35, 7.35].forEach((lx) => {
+      const lampGroup = new THREE.Group();
+      lampGroup.position.set(lx, 0.14, lz);
+      const lampFallback = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.7, 8), poleMat);
+      base.position.y = 0.35;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 4.6, 8), poleMat);
+      shaft.position.y = 2.6;
+      const armDir = lx < 0 ? 1 : -1;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.08), poleMat);
+      arm.position.set(armDir * 0.5, 4.85, 0);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.24), sharedLampGlow);
+      head.position.set(armDir * 0.95, 4.76, 0);
+      lampFallback.add(base, shaft, arm, head);
+      lampGroup.add(lampFallback);
+      group.add(lampGroup);
+      colliders.push(makeBuildingAABB(`lamp_${lx}_${lz}`, lx, lz, 0.45, 0.45));
+
+      registerUpgradeSlot(`lamp_${lx}_${lz}`, lampGroup, lampFallback, {
+        url:
+          city.architectureStyle === 'georgian_brick'
+            ? JAPA_GLB_ASSETS.mStreetLamp
+            : JAPA_GLB_ASSETS.qStreetlightSingle,
+        fitMode: 'height',
+        targetHeight: 5.15,
+        rotationY: lx < 0 ? Math.PI / 2 : -Math.PI / 2,
+      });
+
+      // Budget: 4 unshadowed night point lights illuminating both sides of the boulevard
+      if (i === 1 || i === 2) {
+        const pt = new THREE.PointLight(city.lighting.streetLampColor, 0, 28, 1.5);
+        pt.position.set(lx + armDir * 0.95, 4.55, lz);
+        group.add(pt);
+        nightPointLights.push(pt);
+      }
+    });
+  });
+
+  // Regional Trees & Concrete Street Planters (Mint 3D + Quaternius CC0)
+  const treeCoords = [
+    { x: -11.4, z: -3, s: 1.05 },
+    { x: -11.4, z: 16, s: 0.96 },
+    { x: 11.4, z: -2, s: 1.08 },
+    { x: 11.4, z: 18, s: 0.94 },
+    { x: -11.6, z: -24, s: 1.0 },
+    { x: 11.6, z: -24, s: 1.02 },
+  ];
+  treeCoords.forEach((tc, idx) => {
+    const planter = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.34, 1.5), curbMat);
+    planter.position.set(tc.x, 0.25, tc.z);
+    group.add(planter);
+
+    const treeHost = new THREE.Group();
+    treeHost.position.set(tc.x, 0.32, tc.z);
+    const treeFallback = createRegionalTree(city.treeStyle, trunkMat, foliageMat, accentFoliageMat, tc.s);
+    treeHost.add(treeFallback);
+    group.add(treeHost);
+
+    const treeSpec: ModelFitSpec =
+      city.treeStyle === 'royal_palm'
+        ? idx % 2 === 0
+          ? { url: JAPA_GLB_ASSETS.mRoyalPalm, fitMode: 'height', targetHeight: 7.4 * tc.s, rotationY: idx * 1.15 }
+          : { url: JAPA_GLB_ASSETS.qPalmTree, fitMode: 'height', targetHeight: 6.8 * tc.s, rotationY: idx * 1.15 }
+        : city.treeStyle === 'london_plane'
+          ? idx % 2 === 0
+            ? { url: JAPA_GLB_ASSETS.mAlderTree, fitMode: 'height', targetHeight: 6.4 * tc.s, rotationY: idx * 1.15 }
+            : { url: JAPA_GLB_ASSETS.qBirchTree, fitMode: 'height', targetHeight: 6.4 * tc.s, rotationY: idx * 1.15 }
+          : idx % 2 === 0
+            ? { url: JAPA_GLB_ASSETS.mOakTree, fitMode: 'height', targetHeight: 6.5 * tc.s, rotationY: idx * 1.15 }
+            : { url: JAPA_GLB_ASSETS.qCommonTree, fitMode: 'height', targetHeight: 6.6 * tc.s, rotationY: idx * 1.15 };
+
+    registerUpgradeSlot(`tree_${idx}`, treeHost, treeFallback, treeSpec);
+    colliders.push(makeBuildingAABB(`tree_${idx}`, tc.x, tc.z, 1.35, 1.35));
+  });
+
+  // Sidewalk Benches (Mint 3D slatted park benches, sittable public furniture)
+  const benchSpecs = [
+    { id: 'bench_west_01', x: -11.2, z: 1.5, rotY: Math.PI / 2 },
+    { id: 'bench_east_01', x: 11.2, z: 2.5, rotY: -Math.PI / 2 },
+  ];
+  benchSpecs.forEach((bs) => {
+    const bench = new THREE.Group();
+    bench.position.set(bs.x, 0.14, bs.z);
+    bench.rotation.y = bs.rotY;
+    const benchFallback = new THREE.Group();
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.52), benchWoodMat);
+    seat.position.y = 0.46;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.42, 0.08), benchWoodMat);
+    back.position.set(0, 0.72, -0.22);
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, 0.46), poleMat);
+    legL.position.set(-0.72, 0.23, 0);
+    const legR = legL.clone();
+    legR.position.x = 0.72;
+    benchFallback.add(seat, back, legL, legR);
+    bench.add(benchFallback);
+    group.add(bench);
+
+    registerUpgradeSlot(bs.id, bench, benchFallback, {
+      url: JAPA_GLB_ASSETS.mParkBench,
+      fitMode: 'contain',
+      targetWidth: 1.85,
+      targetHeight: 1.0,
+      targetDepth: 0.78,
+    });
+
+    colliders.push(makeBuildingAABB(bs.id, bs.x, bs.z, 0.75, 1.75));
+    staticInteractables.push({
+      interactionId: `japa:${city.cityId}:${bs.id}:sit`,
+      type: 'sit',
+      label: 'Street Bench',
+      actionVerb: 'Sit',
+      position: { x: bs.x + (bs.x < 0 ? 0.9 : -0.9), y: 0, z: bs.z },
+      radius: 1.9,
+      facingAngle: bs.rotY,
+      seatOffset: { x: bs.x, y: 0.14, z: bs.z },
+    });
+  });
+
+  // 6b. Urban Street Landmarks (Bus Stop Shelter, Traffic Lights, Signs, Trash Bins, Bushes & City Icons)
+  // Placed outside pedestrian lanes (|x| ∈ [8.15, 10.35]) so sidewalks remain unobstructed.
+  const addStreetPropSlot = (
+    id: string,
+    x: number,
+    z: number,
+    spec: ModelFitSpec,
+    colliderSize?: [number, number],
+  ) => {
+    const host = new THREE.Group();
+    host.position.set(x, 0.14, z);
+    const fallback = new THREE.Group();
+    host.add(fallback);
+    group.add(host);
+    registerUpgradeSlot(id, host, fallback, spec);
+    if (colliderSize) {
+      colliders.push(makeBuildingAABB(id, x, z, colliderSize[0], colliderSize[1]));
+    }
+  };
+
+  // Bus Stop Shelter along east sidewalk edge
+  addStreetPropSlot(
+    'bus_stop_shelter_01',
+    11.45,
+    -15.5,
+    {
+      url: JAPA_GLB_ASSETS.mBusStopShelter,
+      fitMode: 'contain',
+      targetWidth: 3.4,
+      targetHeight: 2.65,
+      targetDepth: 1.65,
+      rotationY: -Math.PI / 2,
+    },
+    [1.55, 3.2],
+  );
+
+  // Intersection Traffic Lights at north crosswalk
+  const trafficUrl =
+    city.cityId === 'atlanta' ? JAPA_GLB_ASSETS.mTrafficLight : JAPA_GLB_ASSETS.qTrafficLight;
+  addStreetPropSlot(
+    'traffic_light_west',
+    -7.35,
+    -22.8,
+    { url: trafficUrl, fitMode: 'height', targetHeight: 4.8, rotationY: 0 },
+    [0.5, 0.5],
+  );
+  addStreetPropSlot(
+    'traffic_light_east',
+    7.35,
+    -22.8,
+    { url: trafficUrl, fitMode: 'height', targetHeight: 4.8, rotationY: Math.PI },
+    [0.5, 0.5],
+  );
+
+  // Street Signage (Stop & No Parking)
+  addStreetPropSlot(
+    'sign_stop_east',
+    7.35,
+    -20.2,
+    { url: JAPA_GLB_ASSETS.qSignStop, fitMode: 'height', targetHeight: 2.55, rotationY: 0 },
+    [0.35, 0.35],
+  );
+  addStreetPropSlot(
+    'sign_noparking_west',
+    -7.35,
+    14.2,
+    { url: JAPA_GLB_ASSETS.qSignNoParking, fitMode: 'height', targetHeight: 2.55, rotationY: Math.PI },
+    [0.35, 0.35],
+  );
+
+  // Sidewalk Metal Trash Cans
+  addStreetPropSlot(
+    'trash_west_01',
+    -7.35,
+    4.5,
+    { url: JAPA_GLB_ASSETS.mTrashCan, fitMode: 'height', targetHeight: 1.05 },
+    [0.55, 0.55],
+  );
+  addStreetPropSlot(
+    'trash_east_01',
+    7.35,
+    -8.5,
+    { url: JAPA_GLB_ASSETS.mTrashCan, fitMode: 'height', targetHeight: 1.05 },
+    [0.55, 0.55],
+  );
+
+  // Ornamental Flowering Bushes & Standalone Mint Concrete Planters framing building edges
+  [
+    { id: 'bush_w1', x: -11.8, z: 11.4, url: JAPA_GLB_ASSETS.qBushBerries, rot: 0.4 },
+    { id: 'bush_e1', x: 11.8, z: 13.6, url: JAPA_GLB_ASSETS.qBushGreen, rot: 1.9 },
+    { id: 'bush_w2', x: -11.8, z: -9.2, url: JAPA_GLB_ASSETS.qBushGreen, rot: 2.5 },
+    { id: 'bush_e2', x: 11.8, z: -7.8, url: JAPA_GLB_ASSETS.qBushBerries, rot: 0.9 },
+  ].forEach((b) => {
+    addStreetPropSlot(b.id, b.x, b.z, {
+      url: b.url,
+      fitMode: 'height',
+      targetHeight: 0.92,
+      rotationY: b.rot,
+    });
+  });
+
+  // Standalone Mint Concrete Planters near building entrances
+  addStreetPropSlot('planter_west_door', -11.9, 4.2, {
+    url: JAPA_GLB_ASSETS.mStreetPlanter,
+    fitMode: 'height',
+    targetHeight: 0.95,
+  });
+  addStreetPropSlot('planter_east_door', 11.9, 5.8, {
+    url: JAPA_GLB_ASSETS.mStreetPlanter,
+    fitMode: 'height',
+    targetHeight: 0.95,
+  });
+
+  // City-Iconic Street Props positioned prominently ahead of player spawn (z = 11.5, never behind camera)
+  if (city.cityId === 'london') {
+    addStreetPropSlot(
+      'london_postbox_01',
+      -7.35,
+      11.5,
+      { url: JAPA_GLB_ASSETS.mPostBox, fitMode: 'height', targetHeight: 1.55, rotationY: Math.PI / 2 },
+      [0.65, 0.65],
+    );
+  } else if (city.cityId === 'atlanta') {
+    addStreetPropSlot(
+      'atlanta_hydrant_01',
+      -7.35,
+      11.5,
+      { url: JAPA_GLB_ASSETS.mFireHydrant, fitMode: 'height', targetHeight: 0.88, rotationY: Math.PI / 2 },
+      [0.5, 0.5],
+    );
+  } else {
+    // Lagos sidewalk planter accent along opposite curb
+    addStreetPropSlot(
+      'lagos_plaza_planter',
+      7.35,
+      11.5,
+      { url: JAPA_GLB_ASSETS.mStreetPlanter, fitMode: 'height', targetHeight: 1.05 },
+      [0.9, 0.9],
+    );
+  }
+
+  // 7. Drivable Vehicles
+  const vehicles: ActiveVehicleInstance[] = city.vehicles.map((vc, idx) => {
+    const rig = createVehicleRig(vc, textures.contactShadowMap);
+    rig.root.position.set(vc.position.x, 0.02, vc.position.z);
+    rig.root.rotation.y = vc.heading;
+    group.add(rig.root);
+
+    return {
+      configIndex: idx,
+      vehicleId: vc.vehicleId,
+      displayName: vc.displayName,
+      profileId: vc.profileId,
+      araVehicle: vc.araVehicle,
+      state: createVehicleState(vc.vehicleId, vc.position.x, vc.position.z, vc.heading),
+      rig,
+    };
+  });
+
+  // 8. World Characters (pedestrians with schedules)
+  const npcs: ActiveWorldNpc[] = city.worldCharacters.map((wc) => {
+    const rig = createArticulatedHuman(
+      {
+        skinTone: wc.skinTone,
+        hairColor: wc.hairColor,
+        hairStyle: wc.hairStyle,
+        topColor: wc.topColor,
+        bottomColor: wc.bottomColor,
+      },
+      textures.contactShadowMap,
+    );
+    const start = wc.waypoints[0] ?? { x: 8.5, y: 0, z: 0 };
+    rig.root.position.set(start.x, 0.14, start.z);
+    group.add(rig.root);
+    return {
+      config: wc,
+      rig,
+      x: start.x,
+      z: start.z,
+      heading: 0,
+      waypointIndex: 1 % Math.max(1, wc.waypoints.length),
+      pauseTimer: 0,
+      greetWaveTimer: 0,
+    };
+  });
+
+  return {
+    city,
+    group,
+    colliders,
+    staticInteractables,
+    vehicles,
+    npcs,
+    nightLampMats,
+    windowGlowMats,
+    nightPointLights,
+    roadMaterial: roadMat,
+    upgradeSlots,
+    bounds: { minX: -34, maxX: 34, minZ: -38, maxZ: 38 },
+    dispose: () => {
+      for (const npc of npcs) {
+        if (npc.rig.araController) {
+          npc.rig.araController.dispose();
+          npc.rig.araController = null;
+        }
+      }
+      for (const veh of vehicles) {
+        if (veh.rig.araVehicle) {
+          veh.rig.araVehicle.dispose();
+          veh.rig.araVehicle = null;
+        }
+      }
+      disposableTex.forEach((t) => t.dispose());
+      group.traverse((obj) => {
+        if (obj.userData?.sharedAssetMesh) return;
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.geometry.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => m.dispose());
+        }
+      });
+    },
+  };
+}
