@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Activity,
+  Briefcase,
   Building2,
   Car,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   Dumbbell,
   Eye,
   Globe,
+  GraduationCap,
   Pause,
   SlidersHorizontal,
   Sun,
@@ -25,13 +27,16 @@ import {
   EngineHudSnapshot,
   EnvironmentPresetId,
   InteriorType,
+  Phase3HubTab,
   VehicleSpawnConfig,
   WeatherMode,
 } from '../contracts/types';
+import type { BiographyPatch, Phase3ActionResult } from '../../lib/japa/phase3';
 import { computeTimeOfDayState } from '../sim/interactionSystem';
 import { CharacterPanel } from './CharacterPanel';
 import { DailyLifeMenuModal } from './DailyLifeMenuModal';
 import { EnvironmentPanel } from './EnvironmentPanel';
+import { IdentityCareerPanel } from './IdentityCareerPanel';
 import { VitalsHud } from './VitalsHud';
 
 function getShortVehicleLabel(v: VehicleSpawnConfig): string {
@@ -53,10 +58,22 @@ interface HudOverlayProps {
   muted: boolean;
   dockExpanded: boolean;
   vitalsOpen: boolean;
+  identityHubTab: Phase3HubTab | null;
   envPanelOpen: boolean;
   charPanelOpen: boolean;
   onToggleDock: () => void;
   onToggleVitals: () => void;
+  onOpenIdentityHub: (tab: Phase3HubTab) => void;
+  onCloseIdentityHub: () => void;
+  onUpdateBiography: (patch: BiographyPatch) => Promise<Phase3ActionResult | null>;
+  onEnrollCourse: (courseId: string) => Promise<Phase3ActionResult | null>;
+  onStudySession: () => Promise<Phase3ActionResult | null>;
+  onSitExam: (examId: string) => Promise<Phase3ActionResult | null>;
+  onApplyJob: (jobId: string) => Promise<Phase3ActionResult | null>;
+  onAcceptJob: (jobId: string) => Promise<Phase3ActionResult | null>;
+  onResignJob: () => Promise<Phase3ActionResult | null>;
+  onWorkShift: () => Promise<Phase3ActionResult | null>;
+  onQuickCampus: () => void;
   onToggleEnvPanel: () => void;
   onToggleCharPanel: () => void;
   onSelectCharacter: (presetOrUrl: string) => void;
@@ -87,10 +104,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   muted,
   dockExpanded,
   vitalsOpen,
+  identityHubTab,
   envPanelOpen,
   charPanelOpen,
   onToggleDock,
   onToggleVitals,
+  onOpenIdentityHub,
+  onCloseIdentityHub,
+  onUpdateBiography,
+  onEnrollCourse,
+  onStudySession,
+  onSitExam,
+  onApplyJob,
+  onAcceptJob,
+  onResignJob,
+  onWorkShift,
+  onQuickCampus,
   onToggleEnvPanel,
   onToggleCharPanel,
   onSelectCharacter,
@@ -135,9 +164,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         .join(' · ');
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 sm:p-5">
+    <div className="fixed inset-0 z-10 pointer-events-none">
       {/* Top Perimeter Row: Location Cluster (Left) + Utility Icons (Right) */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="absolute inset-x-4 top-4 sm:inset-x-5 sm:top-5 flex items-start justify-between gap-4">
         {/* Top-Left Location & Live Vitals Column */}
         <div className="flex flex-col items-start gap-2">
           <div
@@ -165,11 +194,70 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="japa-identity-strip"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              if (identityHubTab) {
+                onCloseIdentityHub();
+              } else {
+                onOpenIdentityHub('overview');
+              }
+            }}
+            className="w-[232px] text-left px-3 py-2 rounded-md border border-white/12 hover:border-[#d99b43] pointer-events-auto transition-colors cursor-pointer"
+            style={{ backgroundColor: 'rgba(13, 16, 22, 0.84)' }}
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-xs font-semibold text-[#f5f2eb] truncate">
+                {hud.identity.preferredName}
+              </span>
+              <span className="font-mono-num text-[10px] text-[#e5b25b] shrink-0">
+                Stand. {hud.identity.careerStanding}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#b8b3a6] truncate">
+              {hud.identity.activeJobTitle
+                ? hud.identity.activeJobTitle
+                : hud.identity.activeCourseName
+                  ? `${hud.identity.activeCourseName} (${hud.identity.courseProgress}%)`
+                  : `${hud.identity.earnedCredentialCount} credential(s) · Open Career`}
+            </div>
+          </button>
+
           {vitalsOpen && <VitalsHud vitalsSlice={hud.vitals} />}
         </div>
 
         {/* Top-Right Compact Utility Buttons */}
         <div className="flex items-center gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-expanded={Boolean(identityHubTab)}
+            aria-label="Open Identity, Education and Career Hub"
+            title="Identity, Education & Career (J)"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              if (identityHubTab) {
+                onCloseIdentityHub();
+              } else {
+                onOpenIdentityHub('overview');
+              }
+            }}
+            className={`h-9 px-3 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+              identityHubTab
+                ? 'border-[#d99b43] text-[#f7f4ec]'
+                : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
+            }`}
+            style={{
+              backgroundColor: identityHubTab ? 'rgba(34, 28, 20, 0.92)' : 'rgba(13, 16, 22, 0.84)',
+            }}
+          >
+            <Briefcase className="w-3.5 h-3.5 text-[#d99b43]" />
+            <span className="hidden sm:inline">Career</span>
+          </button>
+
           <button
             type="button"
             tabIndex={-1}
@@ -297,7 +385,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       </div>
 
       {/* Bottom Center Stack: Toast + Contextual [E] Prompt + Environment Panel + Collapsible Control Dock */}
-      <div className="flex flex-col items-center gap-2">
+      <div className="absolute inset-x-4 bottom-4 sm:inset-x-5 sm:bottom-5 flex flex-col items-center gap-2">
         {hud.toastMessage && (
           <div
             role="status"
@@ -308,7 +396,25 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         )}
 
-        {hud.activeDailyLifeMenu && (
+        {identityHubTab && (
+          <IdentityCareerPanel
+            cityId={hud.cityId}
+            activeTab={identityHubTab}
+            identityState={hud.identityState}
+            onSelectTab={onOpenIdentityHub}
+            onUpdateBiography={onUpdateBiography}
+            onEnrollCourse={onEnrollCourse}
+            onStudySession={onStudySession}
+            onSitExam={onSitExam}
+            onApplyJob={onApplyJob}
+            onAcceptJob={onAcceptJob}
+            onResignJob={onResignJob}
+            onWorkShift={onWorkShift}
+            onClose={onCloseIdentityHub}
+          />
+        )}
+
+        {!identityHubTab && hud.activeDailyLifeMenu && (
           <DailyLifeMenuModal
             menu={hud.activeDailyLifeMenu}
             cityId={hud.cityId}
@@ -319,7 +425,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           />
         )}
 
-        {!hud.activeDailyLifeMenu && interactPromptText && (
+        {!identityHubTab && !hud.activeDailyLifeMenu && interactPromptText && (
           <div className="pointer-events-auto flex items-center gap-2">
             <button
               type="button"
@@ -577,6 +683,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     >
                       <Dumbbell className="w-3.5 h-3.5" />
                       <span>Fitness</span>
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      title="Visit district school course board & accredited exam kiosk"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onQuickCampus();
+                      }}
+                      className="px-2 py-1 text-xs rounded text-[#e5be78] hover:text-white hover:bg-white/8 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <GraduationCap className="w-3.5 h-3.5" />
+                      <span>Campus</span>
                     </button>
                   </>
                 )}

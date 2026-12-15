@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PHASE2_INTERACTION_IDS } from '../../lib/japa/phase2/hostAdapter';
+import { PHASE3_INTERACTION_IDS } from '../../lib/japa/phase3/hostAdapter';
 import { AABB2D, BuildingDoorConfig, CityId, InteractablePoint, Vec3 } from '../contracts/types';
 import { makeBuildingAABB } from '../sim/collision';
 import {
@@ -480,6 +481,38 @@ export function buildFurnishedInterior(
       radius: 1.9,
       facingAngle: 0,
     });
+
+    // 7. Phase 3 Home Study Desk & Laptop Corner (left wall, clear of sofa & yoga mat)
+    const studyDeskGroup = new THREE.Group();
+    studyDeskGroup.position.set(-5.7, 0, 1.25);
+    const studyTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.06, 1.38)), oakMat);
+    studyTop.position.y = 0.75;
+    const studyLegA = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.72, 0.06)), metalMat);
+    studyLegA.position.set(0, 0.36, -0.62);
+    const studyLegB = studyLegA.clone();
+    studyLegB.position.z = 0.62;
+    const laptopBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.02, 0.42)), metalMat);
+    laptopBase.position.set(0.05, 0.79, 0);
+    const laptopScreen = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.03, 0.28, 0.4)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x192535, emissive: 0x4580b5, emissiveIntensity: 0.65 })),
+    );
+    laptopScreen.position.set(-0.1, 0.93, 0);
+    laptopScreen.rotation.z = -0.18;
+    const bookStack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.1, 0.32)), blanketMat);
+    bookStack.position.set(-0.04, 0.83, -0.44);
+    studyDeskGroup.add(studyTop, studyLegA, studyLegB, laptopBase, laptopScreen, bookStack);
+    group.add(studyDeskGroup);
+    colliders.push(makeBuildingAABB('res_study_desk', -5.7, 1.25, 0.8, 1.4));
+    interactables.push({
+      interactionId: PHASE3_INTERACTION_IDS.schoolDesk(cityId, building.buildingId),
+      type: 'school_desk',
+      label: 'Home Study Desk',
+      actionVerb: 'Study Course',
+      position: { x: -4.8, y: 0, z: 1.25 },
+      radius: 1.85,
+      facingAngle: -Math.PI / 2,
+    });
   } else if (building.interiorType === 'cafe_shop') {
     // 1. Espresso & Pastry Service Counter
     const counterBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.2, 1.02, 0.95)), oakMat);
@@ -511,8 +544,16 @@ export function buildFurnishedInterior(
       type: 'shop_counter',
       label: `${building.name} Counter`,
       actionVerb: 'Order at Counter',
-      position: { x: 0, y: 0, z: -1.45 },
-      radius: 2.3,
+      position: { x: 0.5, y: 0, z: -1.45 },
+      radius: 2.1,
+    });
+    interactables.push({
+      interactionId: PHASE3_INTERACTION_IDS.cafeShift(cityId, building.buildingId),
+      type: 'cafe_shift',
+      label: `${building.name} Barista Station`,
+      actionVerb: 'Work Café Shift',
+      position: { x: -2.25, y: 0, z: -1.45 },
+      radius: 1.9,
     });
 
     // 2. Two Café Tables -> Mint 3D Bistro Tables + Quaternius Chairs
@@ -626,11 +667,14 @@ export function buildFurnishedInterior(
       });
 
       colliders.push(makeBuildingAABB(dp.id, dp.x, dp.z, 2.1, 0.95));
+      const isStudioDesk = dp.id === 'desk_02';
       interactables.push({
-        interactionId: `japa:${cityId}:${building.buildingId}:${dp.id}:work`,
-        type: 'office_desk',
-        label: 'Workstation Desk',
-        actionVerb: 'Use Desk',
+        interactionId: isStudioDesk
+          ? PHASE3_INTERACTION_IDS.studioDesk(cityId, building.buildingId)
+          : PHASE3_INTERACTION_IDS.officeDesk(cityId, building.buildingId),
+        type: isStudioDesk ? 'studio_desk' : 'office_desk',
+        label: isStudioDesk ? 'Creative & Studio Workstation' : 'Operations Workstation Desk',
+        actionVerb: isStudioDesk ? 'Work Studio Shift' : 'Work Office Shift',
         position: { x: dp.x, y: 0, z: dp.z + 1.35 },
         radius: 2.0,
         facingAngle: Math.PI,
@@ -638,13 +682,27 @@ export function buildFurnishedInterior(
       });
     }
 
-    // Reception / conference table in center-front + Quaternius bookshelf & houseplant
+    // Reception / conference table with Phase 3 Office Training & Study Terminal
     const confTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 0.09, 1.25)), oakMat);
     confTop.position.set(0, 0.76, 1.6);
     const confBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.8, 0.72, 0.45)), metalMat);
     confBase.position.set(0, 0.36, 1.6);
-    group.add(confTop, confBase);
+    const trainLaptopBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.025, 0.32)), metalMat);
+    trainLaptopBase.position.set(0, 0.82, 1.75);
+    const trainLaptopScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 0.28, 0.03)), screenMat);
+    trainLaptopScreen.position.set(0, 0.96, 1.58);
+    trainLaptopScreen.rotation.x = -0.18;
+    group.add(confTop, confBase, trainLaptopBase, trainLaptopScreen);
     colliders.push(makeBuildingAABB('conf_table', 0, 1.6, 2.8, 1.25));
+    interactables.push({
+      interactionId: PHASE3_INTERACTION_IDS.officeTraining(cityId, building.buildingId),
+      type: 'office_training',
+      label: 'Office Training Terminal',
+      actionVerb: 'Study Course',
+      position: { x: 0, y: 0, z: 2.55 },
+      radius: 2.0,
+      facingAngle: Math.PI,
+    });
 
     addDecorSlot(
       'office_bookshelf',

@@ -10,6 +10,7 @@ import {
   EnvironmentPresetId,
   InteriorType,
   JapaHostAdapter,
+  Phase3HubTab,
   WeatherMode,
 } from './contracts/types';
 import { HudOverlay } from './ui/HudOverlay';
@@ -21,6 +22,12 @@ import {
   deriveLocomotionModifiers,
   JapaPhase2HostPort,
 } from '../lib/japa/phase2';
+import {
+  BiographyPatch,
+  createInitialIdentityState,
+  JapaPhase3HostPort,
+  toPhase3HudSlice,
+} from '../lib/japa/phase3';
 
 export interface JapaWorldModuleProps {
   /**
@@ -33,11 +40,17 @@ export interface JapaWorldModuleProps {
    * Defaults to LocalPredictivePhase2HostPort using `applyDailyLifeActionLocal`.
    */
   phase2HostPort?: JapaPhase2HostPort;
+  /**
+   * Authoritative TRC Phase 3 identity/education/career host port supplied by Grok.
+   * Defaults to LocalPredictivePhase3HostPort using `applyPhase3ActionLocal`.
+   */
+  phase3HostPort?: JapaPhase3HostPort;
 }
 
 export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
   hostAdapter,
   phase2HostPort,
+  phase3HostPort,
 }) => {
   const adapter = useMemo(() => hostAdapter ?? new LocalDevHostAdapter(), [hostAdapter]);
   const identity = useMemo(() => adapter.getAuthenticatedIdentity(), [adapter]);
@@ -54,12 +67,19 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
   const [muted, setMuted] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(true);
   const [vitalsOpen, setVitalsOpen] = useState(true);
+  const [identityHubTab, setIdentityHubTab] = useState<Phase3HubTab | null>(null);
   const [envPanelOpen, setEnvPanelOpen] = useState(false);
   const [charPanelOpen, setCharPanelOpen] = useState(false);
   const [travelOpen, setTravelOpen] = useState(false);
 
   const [hud, setHud] = useState<EngineHudSnapshot>(() => {
     const initialMods = deriveLocomotionModifiers(DEFAULT_VITALS);
+    const initialIdState = createInitialIdentityState(
+      identity.playerCharacterId,
+      identity.playerCharacterName,
+      defaultCity,
+      defaultPreset,
+    );
     return {
       screenState: 'title',
       cityId: defaultCity,
@@ -101,6 +121,11 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
         authorityMode: phase2HostPort?.authorityMode ?? 'local_predictive',
       },
       activeDailyLifeMenu: null,
+      identity: toPhase3HudSlice(
+        initialIdState,
+        phase3HostPort?.authorityMode ?? 'local_predictive',
+      ),
+      identityState: initialIdState,
       toastMessage: null,
       isSoftwareGl: false,
       fpsEstimate: 60,
@@ -123,10 +148,16 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
         adapter,
         {
           onHudUpdate: (snap) => setHud(snap),
+          onOpenIdentityHub: (tab) => {
+            setEnvPanelOpen(false);
+            setCharPanelOpen(false);
+            setIdentityHubTab(tab);
+          },
           onWebglError: (msg) => setWebglError(msg),
         },
         paramCity ?? undefined,
         phase2HostPort,
+        phase3HostPort,
       );
       engineRef.current = engine;
       if (autoStart) {
@@ -140,12 +171,18 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [adapter, phase2HostPort]);
+  }, [adapter, phase2HostPort, phase3HostPort]);
 
-  // Global hotkeys for HUD toggles (M mute, H dock, L env, C character, T travel)
+  // Global hotkeys for HUD toggles (M mute, H dock, N vitals, J career, L env, C character, T travel, Esc close hub)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (hud.screenState !== 'playing') return;
+      if (e.code === 'Escape' && identityHubTab) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setIdentityHubTab(null);
+        return;
+      }
       const targetEl = e.target as HTMLElement | null;
       if (
         targetEl &&
@@ -165,19 +202,25 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
         setDockExpanded((prev) => !prev);
       } else if (e.code === 'KeyN') {
         setVitalsOpen((prev) => !prev);
+      } else if (e.code === 'KeyJ') {
+        setEnvPanelOpen(false);
+        setCharPanelOpen(false);
+        setIdentityHubTab((prev) => (prev ? null : 'overview'));
       } else if (e.code === 'KeyL') {
         setCharPanelOpen(false);
+        setIdentityHubTab(null);
         setEnvPanelOpen((prev) => !prev);
       } else if (e.code === 'KeyC') {
         setEnvPanelOpen(false);
+        setIdentityHubTab(null);
         setCharPanelOpen((prev) => !prev);
       } else if (e.code === 'KeyT') {
         setTravelOpen((prev) => !prev);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [hud.screenState]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [hud.screenState, identityHubTab]);
 
   const handleSelectTitleCity = useCallback((cityId: CityId) => {
     engineRef.current?.loadCity(cityId, null);
@@ -292,7 +335,54 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
   }, []);
 
   const handleQuickFitness = useCallback(() => {
+    setIdentityHubTab(null);
     engineRef.current?.quickGoToFitnessStation();
+  }, []);
+
+  const handleQuickCampus = useCallback(() => {
+    engineRef.current?.quickGoToCampusKiosk();
+  }, []);
+
+  const handleOpenIdentityHub = useCallback((tab: Phase3HubTab) => {
+    setEnvPanelOpen(false);
+    setCharPanelOpen(false);
+    setIdentityHubTab(tab);
+  }, []);
+
+  const handleCloseIdentityHub = useCallback(() => {
+    setIdentityHubTab(null);
+  }, []);
+
+  const handleUpdateBiography = useCallback((patch: BiographyPatch) => {
+    return engineRef.current?.updateBiography(patch) ?? Promise.resolve(null);
+  }, []);
+
+  const handleEnrollCourse = useCallback((courseId: string) => {
+    return engineRef.current?.enrollCourse(courseId) ?? Promise.resolve(null);
+  }, []);
+
+  const handleStudySession = useCallback(() => {
+    return engineRef.current?.runStudySession() ?? Promise.resolve(null);
+  }, []);
+
+  const handleSitExam = useCallback((examId: string) => {
+    return engineRef.current?.sitExam(examId) ?? Promise.resolve(null);
+  }, []);
+
+  const handleApplyJob = useCallback((jobId: string) => {
+    return engineRef.current?.applyJob(jobId) ?? Promise.resolve(null);
+  }, []);
+
+  const handleAcceptJob = useCallback((jobId: string) => {
+    return engineRef.current?.acceptJob(jobId) ?? Promise.resolve(null);
+  }, []);
+
+  const handleResignJob = useCallback(() => {
+    return engineRef.current?.resignJob() ?? Promise.resolve(null);
+  }, []);
+
+  const handleWorkShift = useCallback(() => {
+    return engineRef.current?.runWorkShift() ?? Promise.resolve(null);
   }, []);
 
   return (
@@ -319,6 +409,12 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
       data-vital-hygiene={Math.round(hud.vitals.vitals.hygiene)}
       data-vital-fitness={Math.round(hud.vitals.vitals.fitness)}
       data-vital-health={Math.round(hud.vitals.vitals.health)}
+      data-identity-revision={hud.identity.identityRevision}
+      data-education-stage={hud.identity.educationStage}
+      data-course-progress={hud.identity.courseProgress}
+      data-credentials-count={hud.identity.earnedCredentialCount}
+      data-employment-status={hud.identity.employmentStatus}
+      data-career-standing={hud.identity.careerStanding}
     >
       {/* Isolated full-bleed 3D WebGL Canvas Container */}
       <div
@@ -353,10 +449,22 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
           muted={muted}
           dockExpanded={dockExpanded}
           vitalsOpen={vitalsOpen}
+          identityHubTab={identityHubTab}
           envPanelOpen={envPanelOpen}
           charPanelOpen={charPanelOpen}
           onToggleDock={() => setDockExpanded((p) => !p)}
           onToggleVitals={() => setVitalsOpen((p) => !p)}
+          onOpenIdentityHub={handleOpenIdentityHub}
+          onCloseIdentityHub={handleCloseIdentityHub}
+          onUpdateBiography={handleUpdateBiography}
+          onEnrollCourse={handleEnrollCourse}
+          onStudySession={handleStudySession}
+          onSitExam={handleSitExam}
+          onApplyJob={handleApplyJob}
+          onAcceptJob={handleAcceptJob}
+          onResignJob={handleResignJob}
+          onWorkShift={handleWorkShift}
+          onQuickCampus={handleQuickCampus}
           onToggleEnvPanel={handleToggleEnvPanel}
           onToggleCharPanel={handleToggleCharPanel}
           onSelectCharacter={handleSelectCharacter}

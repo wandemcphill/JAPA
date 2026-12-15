@@ -21,6 +21,7 @@ import {
   InteractablePoint,
   InteractionType,
   JapaHostAdapter,
+  Phase3HubTab,
   PlayerSaveState,
   WeatherMode,
 } from '../contracts/types';
@@ -34,6 +35,17 @@ import {
   LocalPredictivePhase2HostPort,
   VitalState,
 } from '../../lib/japa/phase2';
+import {
+  BiographyPatch,
+  createInitialIdentityState,
+  IdentityState,
+  JapaPhase3HostPort,
+  LocalPredictivePhase3HostPort,
+  PHASE3_IDENTITY_SCHEMA,
+  Phase3ActionRequest,
+  Phase3ActionResult,
+  toPhase3HudSlice,
+} from '../../lib/japa/phase3';
 import { clampToBounds, makeBuildingAABB, resolveCircleVsAABBs } from '../sim/collision';
 import {
   computeEnvironmentAtmosphere,
@@ -90,6 +102,7 @@ function detectSoftwareWebGL(): boolean {
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: EngineHudSnapshot) => void;
+  onOpenIdentityHub?: (tab: Phase3HubTab) => void;
   onWebglError?: (message: string) => void;
 }
 
@@ -97,6 +110,7 @@ export class JapaEngine {
   private container: HTMLElement;
   private hostAdapter: JapaHostAdapter;
   private phase2HostPort: JapaPhase2HostPort;
+  private phase3HostPort: JapaPhase3HostPort;
   private callbacks: EngineCallbacks;
 
   private isSoftwareGl: boolean;
@@ -151,6 +165,10 @@ export class JapaEngine {
   private phase2ActionSeq = 0;
   private lastLocomotionKey = '';
 
+  // Phase 3 Identity, Education, Career & Timeline state
+  private identityState: IdentityState;
+  private phase3ActionSeq = 0;
+
   // Ara 3D Gen character, carried prop, expression & async generation tokens
   private playerCharacterPreset: string = DEFAULT_PLAYER_ARA_PRESET;
   private playerAvatarName: string = DEFAULT_PLAYER_ARA_PRESET;
@@ -194,6 +212,7 @@ export class JapaEngine {
     callbacks: EngineCallbacks,
     initialCityId?: CityId,
     phase2HostPort?: JapaPhase2HostPort,
+    phase3HostPort?: JapaPhase3HostPort,
   ) {
     this.container = container;
     this.hostAdapter = hostAdapter;
@@ -209,7 +228,7 @@ export class JapaEngine {
     this.playerExpression = saved?.playerExpression ?? 'neutral';
     this.playerAvatarName = resolveAraCharacterInput(this.playerCharacterPreset).displayName;
 
-    // Initialize Phase 2 vitals host port (swappable with TRC authoritative port)
+    // Initialize Phase 2 vitals host port & Phase 3 identity host port
     const identity = hostAdapter.getAuthenticatedIdentity();
     this.phase2HostPort =
       phase2HostPort ??
@@ -222,6 +241,21 @@ export class JapaEngine {
     const initialMods = deriveLocomotionModifiers(this.vitalState.vitals);
     this.lastLocomotionKey = `${initialMods.walkMul.toFixed(2)}:${initialMods.sprintAllowed}:${initialMods.postureState}`;
 
+    this.phase3HostPort =
+      phase3HostPort ??
+      new LocalPredictivePhase3HostPort(
+        identity.playerCharacterId,
+        identity.playerCharacterName,
+        this.activeCityId,
+        this.playerCharacterPreset,
+      );
+    this.identityState = createInitialIdentityState(
+      identity.playerCharacterId,
+      identity.playerCharacterName,
+      this.activeCityId,
+      this.playerCharacterPreset,
+    );
+
     this.initRendererAndScene();
     this.initPlayerRig();
     this.initRainSystem();
@@ -231,6 +265,7 @@ export class JapaEngine {
     this.attachEvents();
     this.emitHudSnapshot(true);
     void this.initPhase2Vitals();
+    void this.initPhase3Identity();
 
     this.lastTimestamp = performance.now();
     this.tick();
@@ -246,6 +281,17 @@ export class JapaEngine {
       this.emitHudSnapshot(true);
     } catch {
       // Keep initial predictive state if host port fails to hydrate
+    }
+  }
+
+  private async initPhase3Identity(): Promise<void> {
+    try {
+      const loaded = await this.phase3HostPort.loadIdentityState();
+      if (this.destroyed) return;
+      this.identityState = loaded;
+      this.emitHudSnapshot(true);
+    } catch {
+      // Keep initial predictive identity state if host port fails to hydrate
     }
   }
 
@@ -772,7 +818,7 @@ export class JapaEngine {
           note: `Entered ${veh.displayName}`,
         });
       }
-    } else if (target.type === 'sit' || target.type === 'office_desk') {
+    } else if (target.type === 'sit') {
       if (target.seatOffset) {
         this.playerX = target.seatOffset.x;
         this.playerY = target.seatOffset.y;
@@ -783,11 +829,7 @@ export class JapaEngine {
       }
       this.playerPose = 'sit';
       this.audio.playInteractCue('furniture');
-      this.showToast(
-        target.type === 'office_desk'
-          ? 'Working at desk (Press E or move to stand)'
-          : `Seated on ${target.label} (Press E or move to stand)`,
-      );
+      this.showToast(`Seated on ${target.label} (Press E or move to stand)`);
       this.hostAdapter.recordInteraction({
         trcUserId: identity.trcUserId,
         playerCharacterId: identity.playerCharacterId,
@@ -797,6 +839,60 @@ export class JapaEngine {
         interactionType: target.type,
         note: `Used ${target.label}`,
       });
+    } else if (
+      target.type === 'office_desk' ||
+      target.type === 'studio_desk' ||
+      target.type === 'cafe_shift' ||
+      target.type === 'street_dispatch'
+    ) {
+      if (target.seatOffset) {
+        this.playerX = target.seatOffset.x;
+        this.playerY = target.seatOffset.y;
+        this.playerZ = target.seatOffset.z;
+        if (typeof target.facingAngle === 'number') {
+          this.playerHeading = target.facingAngle;
+        }
+        this.playerPose = 'sit';
+      } else {
+        this.playerPose = 'use_press';
+        this.actionPoseTimer = 2.0;
+      }
+      this.audio.playInteractCue('furniture');
+      if (this.identityState.employment.status === 'employed') {
+        void this.executePhase3Action(
+          {
+            actionType: 'work_shift',
+            interactionId: target.interactionId,
+          },
+          target.type,
+          `Worked shift at ${target.label}`,
+        );
+      } else {
+        this.showToast('Browse open district roles to accept a position before working shifts.');
+        this.callbacks.onOpenIdentityHub?.('career');
+      }
+    } else if (target.type === 'school_board' || target.type === 'exam_hall') {
+      this.playerPose = 'use_press';
+      this.actionPoseTimer = 1.4;
+      this.audio.playInteractCue('furniture');
+      this.callbacks.onOpenIdentityHub?.('education');
+    } else if (target.type === 'school_desk' || target.type === 'office_training') {
+      this.playerPose = 'use_press';
+      this.actionPoseTimer = 2.0;
+      this.audio.playInteractCue('furniture');
+      if (this.identityState.education.activeCourseId) {
+        void this.executePhase3Action(
+          {
+            actionType: 'study_session',
+            interactionId: target.interactionId,
+          },
+          target.type,
+          `Completed study session at ${target.label}`,
+        );
+      } else {
+        this.showToast('Choose a course to enroll in before starting a study session.');
+        this.callbacks.onOpenIdentityHub?.('education');
+      }
     } else if (target.type === 'sleep') {
       if (target.seatOffset) {
         this.playerX = target.seatOffset.x;
@@ -1030,6 +1126,166 @@ export class JapaEngine {
       interactionType,
       `Completed ${act.name}`,
     );
+    this.emitHudSnapshot(true);
+  }
+
+  private async executePhase3Action(
+    partial: Omit<
+      Phase3ActionRequest,
+      'schema' | 'idempotencyKey' | 'expectedRevision' | 'clientAtIso' | 'cityId' | 'districtId' | 'characterId'
+    >,
+    logInteractionType?: InteractionType,
+    logNote?: string,
+  ): Promise<Phase3ActionResult | null> {
+    if (!this.district || this.destroyed) return null;
+    const identity = this.hostAdapter.getAuthenticatedIdentity();
+    const districtCityId = this.district.city.cityId;
+    const districtId = this.district.city.districtId;
+
+    const buildRequest = (expectedRevision: number): Phase3ActionRequest => ({
+      ...partial,
+      schema: PHASE3_IDENTITY_SCHEMA,
+      idempotencyKey: `p3_${Date.now()}_${++this.phase3ActionSeq}_${partial.actionType}`,
+      expectedRevision,
+      clientAtIso: new Date().toISOString(),
+      cityId: districtCityId,
+      districtId,
+      characterId: identity.playerCharacterId,
+    });
+
+    try {
+      let res = await this.phase3HostPort.applyPhase3Action(
+        buildRequest(this.identityState.revision),
+      );
+      // Automatic optimistic concurrency reconciliation on revision_conflict (retry once)
+      if (!res.ok && res.rejectCode === 'revision_conflict') {
+        this.identityState = res.state;
+        res = await this.phase3HostPort.applyPhase3Action(
+          buildRequest(this.identityState.revision),
+        );
+      }
+      if (this.destroyed) return null;
+
+      this.identityState = res.state;
+      this.showToast(res.message);
+
+      if (res.ok && logInteractionType) {
+        this.hostAdapter.recordInteraction({
+          trcUserId: identity.trcUserId,
+          playerCharacterId: identity.playerCharacterId,
+          cityId: districtCityId,
+          districtId,
+          interactionId: partial.interactionId ?? `japa:${districtCityId}:${partial.actionType}`,
+          interactionType: logInteractionType,
+          targetId: partial.courseId ?? partial.examId ?? partial.jobId,
+          note: logNote ?? res.message,
+        });
+      }
+
+      this.emitHudSnapshot(true);
+      return res;
+    } catch {
+      this.showToast('Identity & career action could not be synced.');
+      this.emitHudSnapshot(true);
+      return null;
+    }
+  }
+
+  public updateBiography(patch: BiographyPatch): Promise<Phase3ActionResult | null> {
+    return this.executePhase3Action({
+      actionType: 'update_biography',
+      biographyPatch: patch,
+    });
+  }
+
+  public enrollCourse(courseId: string): Promise<Phase3ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase3Action(
+      { actionType: 'enroll_course', courseId },
+      'school_board',
+      `Enrolled in ${courseId}`,
+    );
+  }
+
+  public runStudySession(): Promise<Phase3ActionResult | null> {
+    this.playerPose = 'use_press';
+    this.actionPoseTimer = 1.8;
+    this.audio.playInteractCue('furniture');
+    return this.executePhase3Action(
+      { actionType: 'study_session' },
+      'school_desk',
+      'Completed study session',
+    );
+  }
+
+  public sitExam(examId: string): Promise<Phase3ActionResult | null> {
+    this.playerPose = 'cheer';
+    this.actionPoseTimer = 2.0;
+    this.audio.playInteractCue('city');
+    return this.executePhase3Action(
+      { actionType: 'sit_exam', examId },
+      'exam_hall',
+      `Sat exam ${examId}`,
+    );
+  }
+
+  public applyJob(jobId: string): Promise<Phase3ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase3Action(
+      { actionType: 'apply_job', jobId },
+      'office_desk',
+      `Applied for ${jobId}`,
+    );
+  }
+
+  public acceptJob(jobId: string): Promise<Phase3ActionResult | null> {
+    this.audio.playInteractCue('city');
+    return this.executePhase3Action(
+      { actionType: 'accept_job', jobId },
+      'office_desk',
+      `Accepted offer ${jobId}`,
+    );
+  }
+
+  public resignJob(): Promise<Phase3ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase3Action(
+      { actionType: 'resign_job' },
+      'office_desk',
+      'Resigned from active role',
+    );
+  }
+
+  public runWorkShift(): Promise<Phase3ActionResult | null> {
+    this.playerPose = 'use_press';
+    this.actionPoseTimer = 2.0;
+    this.audio.playInteractCue('furniture');
+    return this.executePhase3Action(
+      { actionType: 'work_shift' },
+      'office_desk',
+      'Completed scheduled work shift',
+    );
+  }
+
+  public quickGoToCampusKiosk(): void {
+    if (!this.district || this.screenState !== 'playing') return;
+    if (this.activeVehicle) this.exitCurrentVehicle();
+    if (this.activeInterior) this.exitActiveBuilding();
+
+    const board = this.district.staticInteractables.find((pt) => pt.type === 'school_board');
+    this.playerX = 9.45;
+    this.playerZ = -6.1;
+    this.playerY = this.getOutdoorGroundY(this.playerX);
+    this.playerHeading = Math.PI / 2;
+    this.playerPose = 'idle';
+    this.camYawOffset = -0.28;
+    this.syncPlayerTransform();
+    this.snapCameraImmediate();
+    if (board) {
+      this.nearbyInteractable = board;
+    }
+    this.audio.playInteractCue('furniture');
+    this.callbacks.onOpenIdentityHub?.('education');
     this.emitHudSnapshot(true);
   }
 
@@ -1952,6 +2208,8 @@ export class JapaEngine {
         authorityMode: this.phase2HostPort.authorityMode,
       },
       activeDailyLifeMenu: this.activeDailyLifeMenu,
+      identity: toPhase3HudSlice(this.identityState, this.phase3HostPort.authorityMode),
+      identityState: this.identityState,
       toastMessage: this.toastMessage,
       isSoftwareGl: this.isSoftwareGl,
       fpsEstimate: this.fpsEstimate,

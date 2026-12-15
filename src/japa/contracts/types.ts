@@ -1,4 +1,5 @@
 import type { Phase2HudVitalsSlice } from '../../lib/japa/phase2/types';
+import type { IdentityState, Phase3HudIdentitySlice } from '../../lib/japa/phase3/types';
 
 export type GameScreenState = 'title' | 'playing' | 'paused';
 
@@ -214,7 +215,21 @@ export type InteractionType =
   | 'park_circuit'
   | 'shop_counter'
   | 'office_desk'
+  | 'studio_desk'
+  | 'office_training'
+  | 'cafe_shift'
+  | 'street_dispatch'
+  | 'school_board'
+  | 'school_desk'
+  | 'exam_hall'
   | 'greet_npc';
+
+export type Phase3HubTab =
+  | 'overview'
+  | 'biography'
+  | 'education'
+  | 'career'
+  | 'timeline';
 
 export type DailyLifeMenuVenue =
   | 'cafe_counter'
@@ -340,6 +355,8 @@ export interface EngineHudSnapshot {
   worldModelsTotal: number;
   vitals: Phase2HudVitalsSlice;
   activeDailyLifeMenu: DailyLifeMenuContext | null;
+  identity: Phase3HudIdentitySlice;
+  identityState: IdentityState;
   toastMessage: string | null;
   isSoftwareGl: boolean;
   fpsEstimate: number;

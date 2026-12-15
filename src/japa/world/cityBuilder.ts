@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PHASE2_INTERACTION_IDS } from '../../lib/japa/phase2/hostAdapter';
+import { PHASE3_INTERACTION_IDS } from '../../lib/japa/phase3/hostAdapter';
 import {
   AABB2D,
   AraVehicleSpec,
@@ -907,6 +908,133 @@ export function buildCityDistrict(
     });
   }
   group.add(fitnessGroup);
+
+  // 6d. Phase 3 Civic Campus Board & Accredited Exam Hall Kiosk (East sidewalk pocket x = 11.6, z = -6.4)
+  const campusGroup = new THREE.Group();
+  campusGroup.position.set(11.6, 0.14, -6.4);
+  const campusPad = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 0.04, 4.2),
+    new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.84 }),
+  );
+  campusPad.position.y = 0.02;
+  campusPad.receiveShadow = true;
+  const campusWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.85, 5.4), courtWallMat);
+  campusWall.position.set(1.28, 1.425, 0);
+  campusWall.receiveShadow = true;
+  const campusCoping = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 5.5), curbMat);
+  campusCoping.position.set(1.28, 2.88, 0);
+  const campusHedge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.65, 5.1), foliageMat);
+  campusHedge.position.set(1.02, 0.34, 0);
+
+  // School Course Enrollment Noticeboard (north half of kiosk)
+  const boardTitle =
+    city.cityId === 'london'
+      ? 'SHOREDITCH GUILD'
+      : city.cityId === 'atlanta'
+        ? 'PEACHTREE POLY'
+        : 'VI SCHOOL OF COMMERCE';
+  const boardTex = createStorefrontSignTexture(
+    boardTitle,
+    'COURSES · EXAMS · CREDENTIALS',
+    '#141a24',
+    '#e8be72',
+  );
+  disposableTex.push(boardTex);
+  const boardPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 2.25, 8), gymSteelMat);
+  boardPostL.position.set(0.32, 1.12, 0.05);
+  const boardPostR = boardPostL.clone();
+  boardPostR.position.z = 1.75;
+  const boardCase = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.12, 1.82), gymSteelMat);
+  boardCase.position.set(0.32, 1.62, 0.9);
+  const boardFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.68, 0.96),
+    new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.35 }),
+  );
+  boardFace.rotation.y = -Math.PI / 2;
+  boardFace.position.set(0.24, 1.62, 0.9);
+
+  // Accredited Exam Podium & Terminal (south half of kiosk)
+  const examPodium = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.05, 1.05), benchWoodMat);
+  examPodium.position.set(0.22, 0.54, -1.05);
+  const examScreen = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.42, 0.62),
+    new THREE.MeshStandardMaterial({
+      color: 0x162436,
+      emissive: 0x4580b5,
+      emissiveIntensity: 0.72,
+      roughness: 0.2,
+    }),
+  );
+  examScreen.position.set(0.32, 1.28, -1.05);
+  examScreen.rotation.z = 0.22;
+  campusGroup.add(
+    campusPad,
+    campusWall,
+    campusCoping,
+    campusHedge,
+    boardPostL,
+    boardPostR,
+    boardCase,
+    boardFace,
+    examPodium,
+    examScreen,
+  );
+  group.add(campusGroup);
+  colliders.push(makeBuildingAABB('campus_wall', 12.88, -6.4, 0.45, 5.5));
+  colliders.push(makeBuildingAABB('campus_kiosk_props', 11.9, -6.4, 0.75, 3.3));
+
+  staticInteractables.push({
+    interactionId: PHASE3_INTERACTION_IDS.schoolBoard(city.cityId, city.districtId),
+    type: 'school_board',
+    label: `${boardTitle} Course Board`,
+    actionVerb: 'Enroll & Study',
+    position: { x: 10.35, y: 0, z: -5.5 },
+    radius: 2.35,
+    facingAngle: Math.PI / 2,
+  });
+  staticInteractables.push({
+    interactionId: PHASE3_INTERACTION_IDS.examHall(city.cityId, city.districtId),
+    type: 'exam_hall',
+    label: 'Accredited Exam Terminal',
+    actionVerb: 'Sit Exam',
+    position: { x: 10.35, y: 0, z: -7.45 },
+    radius: 2.35,
+    facingAngle: Math.PI / 2,
+  });
+
+  // 6e. Phase 3 Street Dispatch Stand (East sidewalk near transit corridor x = 11.3, z = 12.2)
+  const dispatchGroup = new THREE.Group();
+  dispatchGroup.position.set(11.3, 0.14, 12.2);
+  const lockerBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.65, 1.65, 1.55),
+    new THREE.MeshStandardMaterial({ color: 0x263847, roughness: 0.45, metalness: 0.45 }),
+  );
+  lockerBody.position.y = 0.825;
+  const dispatchTex = createStorefrontSignTexture(
+    'CIVIC DISPATCH',
+    'COURIER · PARCEL SHIFT HUB',
+    '#19222d',
+    '#e8ae54',
+  );
+  disposableTex.push(dispatchTex);
+  const dispatchSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.36, 0.42),
+    new THREE.MeshStandardMaterial({ map: dispatchTex, roughness: 0.35 }),
+  );
+  dispatchSign.rotation.y = -Math.PI / 2;
+  dispatchSign.position.set(-0.34, 1.32, 0);
+  dispatchGroup.add(lockerBody, dispatchSign);
+  group.add(dispatchGroup);
+  colliders.push(makeBuildingAABB('street_dispatch_locker', 11.3, 12.2, 0.72, 1.6));
+  staticInteractables.push({
+    interactionId: PHASE3_INTERACTION_IDS.streetDispatch(city.cityId, city.districtId),
+    type: 'street_dispatch',
+    label: 'Civic Express Dispatch Stand',
+    actionVerb: 'Work Dispatch Shift',
+    position: { x: 10.25, y: 0, z: 12.2 },
+    radius: 2.2,
+    facingAngle: Math.PI / 2,
+  });
 
   // 7. Drivable Vehicles
   const vehicles: ActiveVehicleInstance[] = city.vehicles.map((vc, idx) => {
