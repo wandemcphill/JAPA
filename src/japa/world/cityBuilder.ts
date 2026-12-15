@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { PHASE2_INTERACTION_IDS } from '../../lib/japa/phase2/hostAdapter';
 import { PHASE3_INTERACTION_IDS } from '../../lib/japa/phase3/hostAdapter';
+import { PHASE4_INTERACTION_IDS } from '../../lib/japa/phase4/hostAdapter';
+import { PHASE5_INTERACTION_IDS } from '../../lib/japa/phase5/hostAdapter';
 import {
   AABB2D,
   AraVehicleSpec,
@@ -1034,6 +1036,108 @@ export function buildCityDistrict(
     position: { x: 10.25, y: 0, z: 12.2 },
     radius: 2.2,
     facingAngle: Math.PI / 2,
+  });
+
+  // 6f. Phase 4–6 District Plaza Social Board & Presence Lobby Node (West promenade x = -11.45, z = 14.8)
+  const plazaGroup = new THREE.Group();
+  plazaGroup.position.set(-11.45, 0.14, 14.8);
+  const plazaPad = new THREE.Mesh(
+    new THREE.BoxGeometry(2.0, 0.04, 3.8),
+    new THREE.MeshStandardMaterial({ color: 0x353b44, roughness: 0.84 }),
+  );
+  plazaPad.position.y = 0.02;
+  plazaPad.receiveShadow = true;
+
+  const plazaTitle =
+    city.cityId === 'london'
+      ? 'REDCHURCH PLAZA'
+      : city.cityId === 'atlanta'
+        ? 'PEACHTREE PLAZA'
+        : 'VI CRESCENT PLAZA';
+  const plazaTex = createStorefrontSignTexture(
+    plazaTitle,
+    'SOCIAL BOARD · LOBBY · EVENTS',
+    '#141a24',
+    '#e8be72',
+  );
+  disposableTex.push(plazaTex);
+
+  const plazaPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 2.3, 8), gymSteelMat);
+  plazaPostL.position.set(-0.25, 1.15, -0.95);
+  const plazaPostR = plazaPostL.clone();
+  plazaPostR.position.z = 0.75;
+  const plazaCase = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.14, 1.85), gymSteelMat);
+  plazaCase.position.set(-0.25, 1.65, -0.1);
+  const plazaFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.7, 0.98),
+    new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.34 }),
+  );
+  plazaFace.rotation.y = Math.PI / 2;
+  plazaFace.position.set(-0.16, 1.65, -0.1);
+
+  // Presence Lobby Node Beacon Pillar (south end of plaza pad)
+  const nodeBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.34, 0.92, 12),
+    new THREE.MeshStandardMaterial({ color: 0x1d232d, roughness: 0.36, metalness: 0.65 }),
+  );
+  nodeBase.position.set(-0.2, 0.48, 1.35);
+  const nodeRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.26, 0.032, 8, 18),
+    new THREE.MeshStandardMaterial({
+      color: 0xd99b43,
+      emissive: 0xd99b43,
+      emissiveIntensity: 0.75,
+      roughness: 0.25,
+      metalness: 0.4,
+    }),
+  );
+  nodeRing.rotation.x = Math.PI / 2;
+  nodeRing.position.set(-0.2, 0.96, 1.35);
+  const nodeScreen = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.44, 0.56),
+    new THREE.MeshStandardMaterial({
+      color: 0x172434,
+      emissive: 0x4e8bc2,
+      emissiveIntensity: 0.68,
+      roughness: 0.2,
+    }),
+  );
+  nodeScreen.position.set(-0.18, 1.24, 1.35);
+  nodeScreen.rotation.z = -0.2;
+
+  plazaGroup.add(plazaPad, plazaPostL, plazaPostR, plazaCase, plazaFace, nodeBase, nodeRing, nodeScreen);
+  group.add(plazaGroup);
+  colliders.push(makeBuildingAABB('plaza_social_board', -11.7, 14.8, 0.75, 3.6));
+
+  staticInteractables.push({
+    interactionId: PHASE5_INTERACTION_IDS.plazaBoard(city.cityId, city.districtId),
+    type: 'plaza_board',
+    label: `${plazaTitle} Social Board`,
+    actionVerb: 'Browse Discover & Events',
+    position: { x: -10.2, y: 0, z: 14.6 },
+    radius: 2.35,
+    facingAngle: -Math.PI / 2,
+    metadata: { venueId: 'venue.global.plaza_promenade' },
+  });
+  staticInteractables.push({
+    interactionId: PHASE5_INTERACTION_IDS.lobbyNode(city.cityId, city.districtId),
+    type: 'lobby_node',
+    label: `${plazaTitle} Presence Lobby Node`,
+    actionVerb: 'Check In at Lobby Node',
+    position: { x: -10.2, y: 0, z: 16.25 },
+    radius: 2.15,
+    facingAngle: -Math.PI / 2,
+    metadata: { nodeLabel: `${plazaTitle} Node` },
+  });
+  staticInteractables.push({
+    interactionId: PHASE4_INTERACTION_IDS.plazaSocialBench(city.cityId, city.districtId),
+    type: 'social_venue',
+    label: 'Promenade Social Gathering Spot',
+    actionVerb: 'Meet & Socialize',
+    position: { x: -10.2, y: 0, z: 12.8 },
+    radius: 2.1,
+    facingAngle: -Math.PI / 2,
+    metadata: { venueId: 'venue.global.plaza_promenade' },
   });
 
   // 7. Drivable Vehicles

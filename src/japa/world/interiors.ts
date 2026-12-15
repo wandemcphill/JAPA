@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PHASE2_INTERACTION_IDS } from '../../lib/japa/phase2/hostAdapter';
 import { PHASE3_INTERACTION_IDS } from '../../lib/japa/phase3/hostAdapter';
+import { PHASE4_INTERACTION_IDS } from '../../lib/japa/phase4/hostAdapter';
 import { AABB2D, BuildingDoorConfig, CityId, InteractablePoint, Vec3 } from '../contracts/types';
 import { makeBuildingAABB } from '../sim/collision';
 import {
@@ -513,6 +514,16 @@ export function buildFurnishedInterior(
       radius: 1.85,
       facingAngle: -Math.PI / 2,
     });
+    interactables.push({
+      interactionId: PHASE4_INTERACTION_IDS.residenceLounge(cityId, building.buildingId),
+      type: 'social_venue',
+      label: 'Residence Sitting Lounge',
+      actionVerb: 'Host Friend or Partner',
+      position: { x: 0.4, y: 0, z: 0.4 },
+      radius: 2.0,
+      facingAngle: Math.PI,
+      metadata: { venueId: 'venue.global.residence_lounge' },
+    });
   } else if (building.interiorType === 'cafe_shop') {
     // 1. Espresso & Pastry Service Counter
     const counterBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.2, 1.02, 0.95)), oakMat);
@@ -609,6 +620,23 @@ export function buildFurnishedInterior(
         seatOffset: { x: tp.x, y: 0, z: tp.z + 0.88 },
       });
     }
+
+    const cafeVenueId =
+      cityId === 'london'
+        ? 'venue.london.thames_roastery'
+        : cityId === 'atlanta'
+          ? 'venue.atlanta.peachtree_provisions'
+          : 'venue.lagos.buka_espresso';
+    interactables.push({
+      interactionId: PHASE4_INTERACTION_IDS.cafeSocialTable(cityId, building.buildingId),
+      type: 'social_venue',
+      label: `${building.name} Social Table`,
+      actionVerb: 'Socialize at Table',
+      position: { x: 0, y: 0, z: 1.2 },
+      radius: 2.1,
+      facingAngle: Math.PI,
+      metadata: { venueId: cafeVenueId },
+    });
 
     addDecorSlot('cafe_plant_right', roomW / 2 - 0.95, -roomD / 2 + 0.95, {
       url: JAPA_GLB_ASSETS.qHouseplant1,

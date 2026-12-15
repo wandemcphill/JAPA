@@ -2,9 +2,9 @@
 
 **Game:** JAPA — The Living Human World  
 **Host Platform:** The Remnant Clan (TRC)  
-**Module Entry Point:** `src/japa/JapaWorldModule.tsx` (`<JapaWorldModule hostAdapter={...} phase2HostPort={...} phase3HostPort={...} />`)  
-**Module Version:** `0.6.0-phase3-identity-careers` (with Phase 2 vitals + Phase 3 identity/education/careers, Mint 3D + Quaternius CC0 upgrades, and Ara 3D suite)  
-**Active Milestone:** **Phase 0, Phase 1, Phase 2 & Phase 3 Complete — Ready for Grok/Cursor TRC Integration**  
+**Module Entry Point:** `src/japa/JapaWorldModule.tsx` (`<JapaWorldModule hostAdapter={...} phase2HostPort={...} phase3HostPort={...} phase4HostPort={...} phase5HostPort={...} phase6HostPort={...} />`)  
+**Module Version:** `0.9.0-phase4-6-social-favor` (Phases 0–6 complete: living multi-city districts, daily vitals, identity/careers, relationships/emotions/boundaries, in-world phone/discovery/presence, shared events & soft Favor ledger)  
+**Active Milestone:** **Phases 0–6 Complete — Ready for Grok/Cursor TRC Integration (Stopped before Phase 7)**  
 **Last Updated:** 2026-12-15
 
 ---
@@ -17,10 +17,10 @@
 | **Phase 1** | Multi-city starting world & living districts | **PASS (Ready for TRC Integration)** | Lagos, London, and Atlanta selectable as starting cities (`tokyo` gated `coming_soon`); distinct districts with Quaternius + Mint 3D CC0 architecture/trees/street props; enterable furnished Residence, Café, and Office interiors; drivable city vehicles with distinct physics; wandering sidewalk pedestrians + scheduled World Characters; dynamic weather/fog/time-of-day presets; cross-city travel flow. |
 | **Phase 2** | Daily life, health & physical development | **PASS (Ready for TRC Port Swap)** | Implements Grok's `japa.phase2.vitals.v1` contract (`src/lib/japa/phase2/`): all 7 vitals (`hunger`, `hydration`, `sleep`, `energy`, `hygiene`, `fitness`, `health`), wall-clock decay, revision concurrency + `revision_conflict` retry, idempotency, locomotion walk/sprint modifiers, Vitals HUD (`VitalsHud`), contextual city food & gym menus (`DailyLifeMenuModal`), 3D walk-in shower, fridge, home mat, and city-specific outdoor fitness/park stations in Lagos, London, and Atlanta. Zero currency/wallet fields. |
 | **Phase 3** | Identity, education & career | **PASS (Ready for TRC Port Swap)** | Implements Grok's `japa.phase3.identity.v1` contract (`src/lib/japa/phase3/`): adult-only (`>= 18`) biography editor, 8 soft skills (`0–100`), schools/courses/exams/credentials across Lagos/London/Atlanta + global, career job board + apply/accept/resign/work_shift (60s cooldown + soft `careerStanding`), append-only life `timeline`, 3D Campus Course Board & Exam Hall Kiosk, Street Dispatch Stand, Residence Study Desk, Café Barista Station, and Office Training/Studio desks. Zero salary, tuition, wallet, or TRC Coin fields. |
-| **Phase 4** | Relationships, family & emotional life | **NOT STARTED** | Waiting on Grok's relationship state, consent/boundary, and memory contracts. |
-| **Phase 5** | Phone, social discovery & multiplayer districts | **NOT STARTED** | Waiting on TRC/Grok multiplayer networking, presence, and in-game phone backend contracts. |
-| **Phase 6** | Shared social life & economy presentation | **NOT STARTED** | Waiting on owner-approved JAPA currency model and Grok's authoritative ledger contracts. |
-| **Phase 7** | Business, wealth, property, travel & migration | **NOT STARTED** | Waiting on Grok's housing, business, remittance, and jurisdiction-rule contracts. |
+| **Phase 4** | Relationships, family & emotional life | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase4.relationships.v1` (`src/lib/japa/phase4/`): 6 emotions (`connection`, `trust`, `mood`, `stress`, `belonging`, `confidence`), adult-only (`>= 18`) bond list with distinct affinity/trust/compatibility/satisfaction, consent & boundary editor, durable rejection agency, block/report controls, 3D social venue hangouts (Café, Plaza, Residence Lounge), and reverse-chronological memory timeline. |
+| **Phase 5** | Phone, social discovery & multiplayer districts | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase5.social.v1` (`src/lib/japa/phase5/`): In-world JAPA Phone (`JapaPhonePanel`) with virtual handle/code only (never real phone numbers), Contacts, Messages/Voice Notes, adult-only (`>= 18`) Discover, Meetups/Invitations, revocable time-limited Location Sharing, Presence status, mute/block/report, and 3D District Plaza Social Board & Presence Lobby Node (`local_predictive` clearly labeled until TRC realtime ships). |
+| **Phase 6** | Shared social life & soft Favor ledger | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase6.shared.v1` (`src/lib/japa/phase6/`): Host & attend async-friendly district Shared Events, city-specific Soft Gifts, and immutable **Favor** Ledger (`SharedSocialPanel` + compact HUD counter strictly labeled **Favor** — zero Coin, wallet, raffle, salary, tuition, or shop prices). |
+| **Phase 7** | Business, wealth, property, travel & migration | **NOT STARTED** | Stopped intentionally per handoff boundary. Waiting on Grok's housing, business, remittance, and jurisdiction-rule contracts. |
 | **Phase 8** | Betrayal, intrigue, crime, safety & permanent consequences | **NOT STARTED** | Waiting on Grok's canonical event/legal/death contracts. |
 | **Phase 9** | Global society, advanced World Characters & legacy | **NOT STARTED** | Waiting on owner-approved roster expansion and offline fidelity contracts. |
 
@@ -32,14 +32,20 @@
 - **Component:** `JapaWorldModule` in `src/japa/JapaWorldModule.tsx`
 - **Props:**
   - `hostAdapter?: JapaHostAdapter` (defined in `src/japa/contracts/types.ts`)
-  - `phase2HostPort?: JapaPhase2HostPort` (defined in `src/lib/japa/phase2/hostAdapter.ts`, schema `japa.phase2.vitals.v1`)
-  - `phase3HostPort?: JapaPhase3HostPort` (defined in `src/lib/japa/phase3/hostAdapter.ts`, schema `japa.phase3.identity.v1`)
+  - `phase2HostPort?: JapaPhase2HostPort` (`src/lib/japa/phase2/hostAdapter.ts`, schema `japa.phase2.vitals.v1`)
+  - `phase3HostPort?: JapaPhase3HostPort` (`src/lib/japa/phase3/hostAdapter.ts`, schema `japa.phase3.identity.v1`)
+  - `phase4HostPort?: JapaPhase4HostPort` (`src/lib/japa/phase4/hostAdapter.ts`, schema `japa.phase4.relationships.v1`)
+  - `phase5HostPort?: JapaPhase5HostPort` (`src/lib/japa/phase5/hostAdapter.ts`, schema `japa.phase5.social.v1`)
+  - `phase6HostPort?: JapaPhase6HostPort` (`src/lib/japa/phase6/hostAdapter.ts`, schema `japa.phase6.shared.v1`)
 - **Current Fallbacks:**
   - `LocalDevHostAdapter` (`localStorage`: `japa_trc_dev_save_v1`, `japa_trc_dev_events_v1`).
-  - `LocalPredictivePhase2HostPort` (`localStorage`: `japa_trc_dev_phase2_vitals_v1`) via `applyDailyLifeActionLocal`.
-  - `LocalPredictivePhase3HostPort` (`localStorage`: `japa_trc_dev_phase3_identity_v1`) via `applyPhase3ActionLocal`.
-- **What Grok Replaces:** Pass TRC-backed implementations of `JapaHostAdapter`, `JapaPhase2HostPort` (`/api/japa/vitals`), and `JapaPhase3HostPort` (`/api/japa/identity` & `/api/japa/identity/action`) with `authorityMode: 'trc_authoritative'`.
-- **Economy & Auth Isolation:** Strictly isolated. Zero TRC Coin, TRC wallet, salary, tuition, prices, raffle, payment rail, or standalone login/signup systems exist in this module.
+  - `LocalPredictivePhase2HostPort` (`localStorage`: `japa_trc_dev_phase2_vitals_v1`).
+  - `LocalPredictivePhase3HostPort` (`localStorage`: `japa_trc_dev_phase3_identity_v1`).
+  - `LocalPredictivePhase4HostPort` (`localStorage`: `japa_trc_dev_phase4_relationships_v1`).
+  - `LocalPredictivePhase5HostPort` (`localStorage`: `japa_trc_dev_phase5_social_v1`).
+  - `LocalPredictivePhase6HostPort` (`localStorage`: `japa_trc_dev_phase6_shared_v1`).
+- **What Grok Replaces:** Pass TRC-backed implementations of `JapaHostAdapter` and `phase2HostPort`..`phase6HostPort` (`/api/japa/vitals`, `/api/japa/identity`, `/api/japa/relationships`, `/api/japa/social`, `/api/japa/shared`) with `authorityMode: 'trc_authoritative'`.
+- **Economy & Auth Isolation:** Strictly isolated. Zero TRC Coin, TRC wallet, salary, tuition, prices, raffle, payment rail, real telephone numbers, or standalone login/signup systems exist in this module. Soft reciprocity in Phase 6 is strictly labeled **Favor**.
 
 ### Runtime & Technical Compatibility Manifest
 - **Framework:** React 19 + TypeScript + Vite 8 (`vite.config.ts`) + Tailwind CSS 4
@@ -74,12 +80,15 @@
 - Pointer drag on canvas: Orbit camera
 - `N`: Toggle Daily Vitals HUD (`VitalsHud`)
 - `J`: Open Identity, Education & Career Hub (`IdentityCareerPanel`)
+- `B`: Open Relationships, Emotions & Boundaries Hub (`RelationshipsPanel`)
+- `K`: Open In-World JAPA Phone (`JapaPhonePanel`)
+- `G`: Open Shared Events, Soft Gifts & Favor Ledger (`SharedSocialPanel`)
 - `C`: Open Character panel (18 Ara 3D presets, custom `ara3dgen.com` URL/seed, 11 carried props, 7 facial expressions, 9 street emotes)
 - `L`: Open Environment panel (Dawn / Midday / Golden Hour / Midnight presets, continuous time-of-day slider, Rain toggle, Atmospheric Fog toggle)
 - `T`: Open Cities travel modal
 - `H`: Toggle bottom quick-control dock
 - `M`: Mute/unmute procedural Web Audio
-- `Esc` / `P`: Close active Daily Life or Career panel (if open), or toggle Pause menu
+- `Esc` / `P`: Close active Phase 2–6 panel (if open), or toggle Pause menu
 
 ### Interaction Identifiers & Implementation Status
 
@@ -91,13 +100,15 @@
 | `japa:{cityId}:{buildingId}:bed_01:sleep` | **FUNCTIONAL (Phase 2 Sleep)** | Sleep pose + restores Sleep, Energy, and Health via `JapaPhase2HostPort`. |
 | `japa:{cityId}:{buildingId}:bathroom_shower:use` | **FUNCTIONAL (Phase 2 Hygiene)** | Residence walk-in glass shower; restores Hygiene and applies `Refreshed` effect. |
 | `japa:{cityId}:{buildingId}:kitchen_stove:use` / `:fridge:take` | **FUNCTIONAL (Phase 2 Home Food)** | Opens contextual home stove / fridge menu (`food.global.*`) for cooking, leftovers, and filtered water. |
-| `japa:{cityId}:{buildingId}:shop_counter:order` | **FUNCTIONAL (Phase 2 City Café)** | Opens city-specific Café menu (Lagos Jollof/Suya/Zobo/Akara, London Flat White/Full English/Meat Pie/Spritz, Atlanta Chicken Bowl/Peach Tea/Cold Brew/Biscuit Plate); zero prices/wallet mutation. |
+| `japa:{cityId}:{buildingId}:shop_counter:order` | **FUNCTIONAL (Phase 2 City Café)** | Opens city-specific Café menu; zero prices/wallet mutation. |
 | `japa:{cityId}:{buildingId}:home_mat:use` | **FUNCTIONAL (Phase 2 Home Exercise)** | Residence exercise mat & dumbbells; opens mobility/stretch/conditioning menu. |
-| `japa:{cityId}:{districtId}:gym_station:use` / `:park_circuit:use` | **FUNCTIONAL (Phase 2 Outdoor Fitness)** | City-specific outdoor stations: Lagos VI Heavy-Bag Boxing, London Redchurch Fitness & Yoga Deck, Atlanta Peachtree Park Basketball Circuit. |
+| `japa:{cityId}:{districtId}:gym_station:use` / `:park_circuit:use` | **FUNCTIONAL (Phase 2 Outdoor Fitness)** | City-specific outdoor stations in Lagos, London, and Atlanta. |
 | `japa:{cityId}:{districtId}:school_board:enroll` / `:exam_hall:sit` | **FUNCTIONAL (Phase 3 Campus Kiosk)** | District course board & accredited exam terminal; opens Education tab for enrollment, study, exams & credentials. |
 | `japa:{cityId}:{buildingId}:school_desk:study` / `:office_training:study` | **FUNCTIONAL (Phase 3 Study)** | Residence study desk & Office training terminal; executes `study_session` advancing coursework and soft skills. |
 | `japa:{cityId}:{buildingId}:office_desk:work` / `:studio_desk:work` / `:cafe_counter:shift` / `:street_dispatch:shift` | **FUNCTIONAL (Phase 3 Career Shifts)** | Executes `work_shift` (60s cooldown, soft `careerStanding` + skill gains) when employed, or opens Career browse when unemployed. |
-| `japa:{cityId}:{characterId}:greet` | **FUNCTIONAL (Local Dialogue)** | Triggers handshake/wave animations on player and NPCs/pedestrians. |
+| `japa:{cityId}:{districtId}:plaza_board:open` / `:lobby_node:checkin` | **FUNCTIONAL (Phase 5 Plaza Board & Lobby)** | 3D District Plaza Social Board & Presence Lobby Node on the west promenade; opens Phone Discover or checks into the local predictive lobby node. |
+| `japa:{cityId}:{venueId}:social_venue:hangout` | **FUNCTIONAL (Phase 4 Social Venues)** | Social meetup anchors at Café Social Table, Plaza Promenade, and Residence Sitting Lounge; opens Social Venues tab for adult bond hangouts & memories. |
+| `japa:{cityId}:{characterId}:greet` | **FUNCTIONAL (Phase 4 Memory Log)** | Triggers handshake/wave animations and logs Phase 4 greeting memory for adult bonds. |
 | `japa:travel:{fromCity}_to_{toCity}` | **LOCAL-ONLY (Adapter Ready)** | Unloads old district cleanly, loads destination city, persists via `JapaHostAdapter`. |
 
 ---
@@ -147,7 +158,13 @@
   - `applyAction.ts` — `applyPhase3ActionLocal` (adult age >= 18 guard, revision checks, idempotency, study/exam/credential gates, apply/accept/resign/shift + 60s cooldown)
   - `hostAdapter.ts` — `JapaPhase3HostPort`, `PHASE3_INTERACTION_IDS`, `toPhase3HudSlice`, `LocalPredictivePhase3HostPort`
   - `phase3.test.ts` — Unit test suite verifying adult-age guard, education/exam lifecycle, career/shift cooldown, revision conflicts, idempotency, and zero-currency invariants
-- `src/japa/ui/` — Minimalist HUD overlay, `VitalsHud`, `DailyLifeMenuModal`, `IdentityCareerPanel`, Title screen, Character panel, Environment panel, Cities travel & Pause modals
+- `src/lib/japa/phase4/` (Drop-in TRC Phase 4 relationships, emotions, boundaries & memories — schema `japa.phase4.relationships.v1`)
+  - `types.ts`, `catalogues.ts`, `applyAction.ts`, `hostAdapter.ts`, `phase4.test.ts`
+- `src/lib/japa/phase5/` (Drop-in TRC Phase 5 in-world phone, discovery & presence — schema `japa.phase5.social.v1`)
+  - `types.ts`, `catalogues.ts`, `applyAction.ts`, `hostAdapter.ts`, `phase5.test.ts`
+- `src/lib/japa/phase6/` (Drop-in TRC Phase 6 shared events, soft gifts & Favor ledger — schema `japa.phase6.shared.v1`)
+  - `types.ts`, `catalogues.ts`, `applyAction.ts`, `hostAdapter.ts`, `phase6.test.ts`
+- `src/japa/ui/` — Minimalist HUD overlay, `VitalsHud`, `DailyLifeMenuModal`, `IdentityCareerPanel`, `RelationshipsPanel`, `JapaPhonePanel`, `SharedSocialPanel`, Title screen, Character panel, Environment panel, Cities travel & Pause modals
 
 ---
 
@@ -156,30 +173,26 @@
 Run from project root:
 
 ```bash
-# 1. Dependency check
-bun install --frozen-lockfile
-
-# 2. TypeScript check
+# 1. TypeScript check
 npm run lint
 
-# 3. Production bundle build
+# 2. Production bundle build
 npm run build
 
-# 4. Pure simulation, crowd AI, GLB integrity, Phase 2 vitals & Phase 3 identity tests (31 tests)
-npx tsx --test src/japa/sim/simulation.test.ts src/japa/sim/pedestrianCrowd.test.ts src/japa/sim/assetModelLoader.test.ts src/lib/japa/phase2/phase2.test.ts src/lib/japa/phase3/phase3.test.ts
+# 3. Full pure simulation, crowd AI, GLB integrity, and Phases 2–6 contract test suites (40 tests)
+npx tsx --test src/japa/sim/simulation.test.ts src/japa/sim/pedestrianCrowd.test.ts src/japa/sim/assetModelLoader.test.ts src/lib/japa/phase2/phase2.test.ts src/lib/japa/phase3/phase3.test.ts src/lib/japa/phase4/phase4.test.ts src/lib/japa/phase5/phase5.test.ts src/lib/japa/phase6/phase6.test.ts
 ```
 
 **Latest Verified Results:**
-- `bun install --frozen-lockfile`: **PASS** (exit code 0)
 - `npm run lint` (`tsc --noEmit`): **PASS** (0 errors)
 - `npm run build` (`vite build`): **PASS**
-- Unit & asset tests: **31 / 31 PASS** (Phase 1 simulation/crowd/GLB, Phase 2 vitals/decay/locomotion, Phase 3 identity/education/careers)
+- Unit & asset tests: **40 / 40 PASS** (Phase 1 simulation/crowd/GLB, Phase 2 vitals, Phase 3 identity/careers, Phase 4 relationships/emotions/boundaries, Phase 5 phone/discovery/presence, Phase 6 shared events/soft gifts/Favor ledger)
 
 ---
 
-## 8. Known Limitations & Open Dependencies for Grok Before Phase 4
+## 8. Known Limitations & Open Dependencies for Grok Before Phase 7
 
 1. **Mint 3D GLB Optimization (Recommended before Mobile Launch):** `public/models/mint/` totals ~33 MB across 17 uncompressed `.glb` files (1.2–3.7 MB each). Grok's asset pipeline can run Draco/meshopt + KTX2/WebP texture compression to cut bundle size by ~70–80% for mobile TRC clients without changing any code paths or asset IDs.
-2. **Enterable Building Exteriors:** Backdrop skyline blocks use Quaternius GLBs while the 3 enterable hero storefronts per city use modular architectural shells so doorways, signage, and awnings align precisely with enter/exit colliders. Can be swapped to custom enterable GLBs when supplied by Grok.
-3. **Authoritative Backend Port Swaps:** Currently backed by `LocalDevHostAdapter`, `LocalPredictivePhase2HostPort`, and `LocalPredictivePhase3HostPort` (`localStorage`). Swap in TRC's authoritative implementations (`/api/japa/vitals`, `/api/japa/identity`) via `<JapaWorldModule hostAdapter={...} phase2HostPort={...} phase3HostPort={...} />`.
-4. **Phase 4 Contracts Needed from Grok:** Relationship state, consent/boundary, family, and emotional memory schemas before starting Phase 4.
+2. **Authoritative Backend Port Swaps (Phases 2–6):** Currently backed by local predictive host ports (`LocalPredictivePhase2HostPort` through `LocalPredictivePhase6HostPort`). Swap in TRC's authoritative endpoints (`/api/japa/vitals`, `/api/japa/identity`, `/api/japa/relationships`, `/api/japa/social`, `/api/japa/shared`) via `<JapaWorldModule ... />` props.
+3. **TRC Realtime Lobby Presence:** Phase 5 district lobby presence is clearly labeled `Local Predictive Lobby` until TRC realtime transport ships.
+4. **Phase 7 Contracts Needed from Grok:** Stopped intentionally after Phase 6. Waiting on owner-approved business, property, currency, remittance, and cross-border jurisdiction rules before starting Phase 7.

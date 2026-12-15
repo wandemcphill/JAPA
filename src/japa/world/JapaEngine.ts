@@ -22,7 +22,10 @@ import {
   InteractionType,
   JapaHostAdapter,
   Phase3HubTab,
+  Phase4HubTab,
+  PhoneSectionTab,
   PlayerSaveState,
+  SharedSocialHubTab,
   WeatherMode,
 } from '../contracts/types';
 import {
@@ -46,6 +49,42 @@ import {
   Phase3ActionResult,
   toPhase3HudSlice,
 } from '../../lib/japa/phase3';
+import {
+  ConsentBoundaryPatch,
+  createInitialRelationshipsState,
+  JapaPhase4HostPort,
+  LocalPredictivePhase4HostPort,
+  PHASE4_RELATIONSHIPS_SCHEMA,
+  Phase4ActionRequest,
+  Phase4ActionResult,
+  RelationshipStage,
+  RelationshipsState,
+  SocialInteractionKind,
+  toPhase4HudSlice,
+} from '../../lib/japa/phase4';
+import {
+  createInitialSocialPhoneState,
+  JapaPhase5HostPort,
+  LocalPredictivePhase5HostPort,
+  LocationShareScope,
+  PHASE5_SOCIAL_SCHEMA,
+  Phase5ActionRequest,
+  Phase5ActionResult,
+  PresenceStatus,
+  SocialPhoneState,
+  toPhase5HudSlice,
+} from '../../lib/japa/phase5';
+import {
+  createInitialSharedSocialState,
+  JapaPhase6HostPort,
+  LocalPredictivePhase6HostPort,
+  PHASE6_SHARED_SCHEMA,
+  Phase6ActionRequest,
+  Phase6ActionResult,
+  SharedEventCategory,
+  SharedSocialState,
+  toPhase6HudSlice,
+} from '../../lib/japa/phase6';
 import { clampToBounds, makeBuildingAABB, resolveCircleVsAABBs } from '../sim/collision';
 import {
   computeEnvironmentAtmosphere,
@@ -103,6 +142,9 @@ function detectSoftwareWebGL(): boolean {
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: EngineHudSnapshot) => void;
   onOpenIdentityHub?: (tab: Phase3HubTab) => void;
+  onOpenRelationshipsHub?: (tab: Phase4HubTab) => void;
+  onOpenPhone?: (tab: PhoneSectionTab) => void;
+  onOpenSharedHub?: (tab: SharedSocialHubTab) => void;
   onWebglError?: (message: string) => void;
 }
 
@@ -111,6 +153,9 @@ export class JapaEngine {
   private hostAdapter: JapaHostAdapter;
   private phase2HostPort: JapaPhase2HostPort;
   private phase3HostPort: JapaPhase3HostPort;
+  private phase4HostPort: JapaPhase4HostPort;
+  private phase5HostPort: JapaPhase5HostPort;
+  private phase6HostPort: JapaPhase6HostPort;
   private callbacks: EngineCallbacks;
 
   private isSoftwareGl: boolean;
@@ -169,6 +214,18 @@ export class JapaEngine {
   private identityState: IdentityState;
   private phase3ActionSeq = 0;
 
+  // Phase 4 Relationships, Emotions & Boundaries state
+  private relationshipsState: RelationshipsState;
+  private phase4ActionSeq = 0;
+
+  // Phase 5 In-World Phone, Social Discovery & Presence state
+  private socialState: SocialPhoneState;
+  private phase5ActionSeq = 0;
+
+  // Phase 6 Shared Events, Soft Gifts & Favor Ledger state
+  private sharedState: SharedSocialState;
+  private phase6ActionSeq = 0;
+
   // Ara 3D Gen character, carried prop, expression & async generation tokens
   private playerCharacterPreset: string = DEFAULT_PLAYER_ARA_PRESET;
   private playerAvatarName: string = DEFAULT_PLAYER_ARA_PRESET;
@@ -213,6 +270,9 @@ export class JapaEngine {
     initialCityId?: CityId,
     phase2HostPort?: JapaPhase2HostPort,
     phase3HostPort?: JapaPhase3HostPort,
+    phase4HostPort?: JapaPhase4HostPort,
+    phase5HostPort?: JapaPhase5HostPort,
+    phase6HostPort?: JapaPhase6HostPort,
   ) {
     this.container = container;
     this.hostAdapter = hostAdapter;
@@ -228,7 +288,7 @@ export class JapaEngine {
     this.playerExpression = saved?.playerExpression ?? 'neutral';
     this.playerAvatarName = resolveAraCharacterInput(this.playerCharacterPreset).displayName;
 
-    // Initialize Phase 2 vitals host port & Phase 3 identity host port
+    // Initialize Phase 2–6 host ports (drop-in replaceable by TRC authoritative ports)
     const identity = hostAdapter.getAuthenticatedIdentity();
     this.phase2HostPort =
       phase2HostPort ??
@@ -256,6 +316,45 @@ export class JapaEngine {
       this.playerCharacterPreset,
     );
 
+    this.phase4HostPort =
+      phase4HostPort ??
+      new LocalPredictivePhase4HostPort(
+        identity.playerCharacterId,
+        this.activeCityId,
+        this.identityState.biography.ageYears,
+      );
+    this.relationshipsState = createInitialRelationshipsState(
+      identity.playerCharacterId,
+      this.activeCityId,
+      this.identityState.biography.ageYears,
+    );
+
+    this.phase5HostPort =
+      phase5HostPort ??
+      new LocalPredictivePhase5HostPort(
+        identity.playerCharacterId,
+        identity.playerCharacterName,
+        this.activeCityId,
+        this.identityState.biography.ageYears,
+      );
+    this.socialState = createInitialSocialPhoneState(
+      identity.playerCharacterId,
+      identity.playerCharacterName,
+      this.activeCityId,
+      this.identityState.biography.ageYears,
+    );
+
+    this.phase6HostPort =
+      phase6HostPort ??
+      new LocalPredictivePhase6HostPort(
+        identity.playerCharacterId,
+        this.activeCityId,
+      );
+    this.sharedState = createInitialSharedSocialState(
+      identity.playerCharacterId,
+      this.activeCityId,
+    );
+
     this.initRendererAndScene();
     this.initPlayerRig();
     this.initRainSystem();
@@ -266,6 +365,9 @@ export class JapaEngine {
     this.emitHudSnapshot(true);
     void this.initPhase2Vitals();
     void this.initPhase3Identity();
+    void this.initPhase4Relationships();
+    void this.initPhase5Social();
+    void this.initPhase6Shared();
 
     this.lastTimestamp = performance.now();
     this.tick();
@@ -292,6 +394,39 @@ export class JapaEngine {
       this.emitHudSnapshot(true);
     } catch {
       // Keep initial predictive identity state if host port fails to hydrate
+    }
+  }
+
+  private async initPhase4Relationships(): Promise<void> {
+    try {
+      const loaded = await this.phase4HostPort.loadRelationshipsState();
+      if (this.destroyed) return;
+      this.relationshipsState = loaded;
+      this.emitHudSnapshot(true);
+    } catch {
+      // Keep initial predictive relationships state
+    }
+  }
+
+  private async initPhase5Social(): Promise<void> {
+    try {
+      const loaded = await this.phase5HostPort.loadSocialState();
+      if (this.destroyed) return;
+      this.socialState = loaded;
+      this.emitHudSnapshot(true);
+    } catch {
+      // Keep initial predictive social phone state
+    }
+  }
+
+  private async initPhase6Shared(): Promise<void> {
+    try {
+      const loaded = await this.phase6HostPort.loadSharedState();
+      if (this.destroyed) return;
+      this.sharedState = loaded;
+      this.emitHudSnapshot(true);
+    } catch {
+      // Keep initial predictive shared social state
     }
   }
 
@@ -964,6 +1099,22 @@ export class JapaEngine {
         interactionId: target.interactionId,
       };
       this.audio.playInteractCue('furniture');
+    } else if (target.type === 'plaza_board') {
+      this.playerPose = 'use_press';
+      this.actionPoseTimer = 1.4;
+      this.audio.playInteractCue('furniture');
+      this.callbacks.onOpenPhone?.('discover');
+    } else if (target.type === 'lobby_node') {
+      this.playerPose = 'use_press';
+      this.actionPoseTimer = 1.5;
+      this.audio.playInteractCue('city');
+      void this.checkinLobbyNode(target.metadata?.nodeLabel);
+      this.callbacks.onOpenPhone?.('presence');
+    } else if (target.type === 'social_venue') {
+      this.playerPose = 'talk_gestures';
+      this.actionPoseTimer = 1.6;
+      this.audio.playInteractCue('furniture');
+      this.callbacks.onOpenRelationshipsHub?.('venues');
     } else if (target.type === 'greet_npc') {
       this.playerPose = 'handshake';
       this.actionPoseTimer = 2.0;
@@ -988,6 +1139,21 @@ export class JapaEngine {
         targetId: target.targetId,
         note: `Greeted ${target.label}`,
       });
+      // Record a Phase 4 social greeting memory if this NPC is in the adult bond circle
+      if (
+        target.targetId &&
+        this.relationshipsState.bonds.some((b) => b.subjectId === target.targetId && !b.blocked)
+      ) {
+        void this.executePhase4Action(
+          {
+            actionType: 'social_interact',
+            subjectId: target.targetId,
+            interactionKind: 'greet',
+            interactionId: target.interactionId,
+          },
+          true,
+        );
+      }
     }
 
     this.syncPlayerTransform();
@@ -1287,6 +1453,457 @@ export class JapaEngine {
     this.audio.playInteractCue('furniture');
     this.callbacks.onOpenIdentityHub?.('education');
     this.emitHudSnapshot(true);
+  }
+
+  public quickGoToPlazaBoard(): void {
+    if (!this.district || this.screenState !== 'playing') return;
+    if (this.activeVehicle) this.exitCurrentVehicle();
+    if (this.activeInterior) this.exitActiveBuilding();
+
+    const board = this.district.staticInteractables.find((pt) => pt.type === 'plaza_board');
+    this.playerX = -9.35;
+    this.playerZ = 16.0;
+    this.playerY = this.getOutdoorGroundY(this.playerX);
+    this.playerHeading = -Math.PI * 0.68;
+    this.playerPose = 'idle';
+    this.camYawOffset = 0.08;
+    this.syncPlayerTransform();
+    this.snapCameraImmediate();
+    if (board) {
+      this.nearbyInteractable = board;
+    }
+    this.audio.playInteractCue('furniture');
+    this.showToast(`${this.district.city.districtName} Plaza Social Board & Lobby Node`);
+    this.emitHudSnapshot(true);
+  }
+
+  // ==================== Phase 4 Relationships, Emotions & Boundaries ====================
+
+  private async executePhase4Action(
+    partial: Omit<
+      Phase4ActionRequest,
+      'schema' | 'idempotencyKey' | 'expectedRevision' | 'clientAtIso' | 'cityId' | 'districtId' | 'characterId' | 'playerAgeYears'
+    >,
+    silent = false,
+    logInteractionType?: InteractionType,
+    logNote?: string,
+  ): Promise<Phase4ActionResult | null> {
+    if (!this.district || this.destroyed) return null;
+    const identity = this.hostAdapter.getAuthenticatedIdentity();
+    const districtCityId = this.district.city.cityId;
+    const districtId = this.district.city.districtId;
+
+    const buildRequest = (expectedRevision: number): Phase4ActionRequest => ({
+      ...partial,
+      schema: PHASE4_RELATIONSHIPS_SCHEMA,
+      idempotencyKey: `p4_${Date.now()}_${++this.phase4ActionSeq}_${partial.actionType}`,
+      expectedRevision,
+      clientAtIso: new Date().toISOString(),
+      cityId: districtCityId,
+      districtId,
+      characterId: identity.playerCharacterId,
+      playerAgeYears: this.identityState.biography.ageYears,
+    });
+
+    try {
+      let res = await this.phase4HostPort.applyPhase4Action(
+        buildRequest(this.relationshipsState.revision),
+      );
+      if (!res.ok && res.rejectCode === 'revision_conflict') {
+        this.relationshipsState = res.state;
+        res = await this.phase4HostPort.applyPhase4Action(
+          buildRequest(this.relationshipsState.revision),
+        );
+      }
+      if (this.destroyed) return null;
+
+      this.relationshipsState = res.state;
+      if (!silent) {
+        this.showToast(res.message);
+      }
+      if (res.ok && logInteractionType) {
+        this.hostAdapter.recordInteraction({
+          trcUserId: identity.trcUserId,
+          playerCharacterId: identity.playerCharacterId,
+          cityId: districtCityId,
+          districtId,
+          interactionId: partial.interactionId ?? `japa:${districtCityId}:${partial.actionType}`,
+          interactionType: logInteractionType,
+          targetId: partial.subjectId ?? partial.venueId,
+          note: logNote ?? res.message,
+        });
+      }
+      this.emitHudSnapshot(true);
+      return res;
+    } catch {
+      if (!silent) {
+        this.showToast('Relationship action could not be synced.');
+        this.emitHudSnapshot(true);
+      }
+      return null;
+    }
+  }
+
+  public socialInteract(
+    subjectId: string,
+    interactionKind: SocialInteractionKind,
+    venueId?: string,
+  ): Promise<Phase4ActionResult | null> {
+    this.playerPose = interactionKind === 'celebrate' ? 'cheer' : 'talk_gestures';
+    this.actionPoseTimer = 1.8;
+    this.audio.playInteractCue('furniture');
+    return this.executePhase4Action(
+      { actionType: 'social_interact', subjectId, interactionKind, venueId },
+      false,
+      'social_venue',
+      `Socialized (${interactionKind})`,
+    );
+  }
+
+  public proposeRelationshipStage(
+    subjectId: string,
+    targetStage: RelationshipStage,
+  ): Promise<Phase4ActionResult | null> {
+    this.audio.playInteractCue('city');
+    return this.executePhase4Action(
+      { actionType: 'propose_stage', subjectId, targetStage },
+      false,
+      'social_venue',
+      `Relationship proposal: ${targetStage}`,
+    );
+  }
+
+  public updateConsentBoundaries(patch: ConsentBoundaryPatch): Promise<Phase4ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase4Action({
+      actionType: 'update_boundaries',
+      boundaryPatch: patch,
+    });
+  }
+
+  public toggleBlockRelationship(subjectId: string, blocked?: boolean): Promise<Phase4ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase4Action({
+      actionType: 'toggle_block',
+      subjectId,
+      blocked,
+    });
+  }
+
+  public reportRelationshipSubject(subjectId: string, reason?: string): Promise<Phase4ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase4Action({
+      actionType: 'report_subject',
+      subjectId,
+      reportReason: reason,
+    });
+  }
+
+  // ==================== Phase 5 In-World Phone, Discovery & Presence ====================
+
+  private async executePhase5Action(
+    partial: Omit<
+      Phase5ActionRequest,
+      'schema' | 'idempotencyKey' | 'expectedRevision' | 'clientAtIso' | 'cityId' | 'districtId' | 'characterId' | 'playerAgeYears'
+    >,
+    silent = false,
+    logInteractionType?: InteractionType,
+    logNote?: string,
+  ): Promise<Phase5ActionResult | null> {
+    if (!this.district || this.destroyed) return null;
+    const identity = this.hostAdapter.getAuthenticatedIdentity();
+    const districtCityId = this.district.city.cityId;
+    const districtId = this.district.city.districtId;
+
+    const buildRequest = (expectedRevision: number): Phase5ActionRequest => ({
+      ...partial,
+      schema: PHASE5_SOCIAL_SCHEMA,
+      idempotencyKey: `p5_${Date.now()}_${++this.phase5ActionSeq}_${partial.actionType}`,
+      expectedRevision,
+      clientAtIso: new Date().toISOString(),
+      cityId: districtCityId,
+      districtId,
+      characterId: identity.playerCharacterId,
+      playerAgeYears: this.identityState.biography.ageYears,
+    });
+
+    try {
+      let res = await this.phase5HostPort.applyPhase5Action(
+        buildRequest(this.socialState.revision),
+      );
+      if (!res.ok && res.rejectCode === 'revision_conflict') {
+        this.socialState = res.state;
+        res = await this.phase5HostPort.applyPhase5Action(
+          buildRequest(this.socialState.revision),
+        );
+      }
+      if (this.destroyed) return null;
+
+      this.socialState = res.state;
+      if (!silent) {
+        this.showToast(res.message);
+      }
+      if (res.ok && logInteractionType) {
+        this.hostAdapter.recordInteraction({
+          trcUserId: identity.trcUserId,
+          playerCharacterId: identity.playerCharacterId,
+          cityId: districtCityId,
+          districtId,
+          interactionId: partial.interactionId ?? `japa:${districtCityId}:${partial.actionType}`,
+          interactionType: logInteractionType,
+          targetId: partial.contactId ?? partial.peerId ?? partial.invitationId,
+          note: logNote ?? res.message,
+        });
+      }
+      this.emitHudSnapshot(true);
+      return res;
+    } catch {
+      if (!silent) {
+        this.showToast('Phone social action could not be synced.');
+        this.emitHudSnapshot(true);
+      }
+      return null;
+    }
+  }
+
+  public updatePresenceProfile(patch: {
+    status?: PresenceStatus;
+    discoverable?: boolean;
+    locationSharing?: LocationShareScope;
+    locationDurationMinutes?: number;
+  }): Promise<Phase5ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase5Action({
+      actionType: 'update_presence',
+      presencePatch: patch,
+    });
+  }
+
+  public checkinLobbyNode(lobbyNodeLabel?: string): Promise<Phase5ActionResult | null> {
+    this.audio.playInteractCue('city');
+    return this.executePhase5Action(
+      { actionType: 'checkin_lobby_node', lobbyNodeLabel },
+      false,
+      'lobby_node',
+      `Checked in at ${lobbyNodeLabel ?? 'District Lobby Node'}`,
+    );
+  }
+
+  public introduceNearbyPeer(peerId: string): Promise<Phase5ActionResult | null> {
+    this.playerPose = 'wave';
+    this.actionPoseTimer = 1.6;
+    this.audio.playInteractCue('furniture');
+    return this.executePhase5Action(
+      { actionType: 'introduce_peer', peerId },
+      false,
+      'plaza_board',
+      `Introduced to ${peerId}`,
+    );
+  }
+
+  public async exchangePeerContact(peerId: string): Promise<Phase5ActionResult | null> {
+    this.playerPose = 'texting';
+    this.actionPoseTimer = 1.6;
+    this.audio.playInteractCue('city');
+    const peer = this.socialState.discoverablePeers.find((p) => p.peerId === peerId);
+    const res = await this.executePhase5Action(
+      { actionType: 'exchange_contact', peerId },
+      false,
+      'plaza_board',
+      `Exchanged JAPA handle with ${peer?.displayName ?? peerId}`,
+    );
+    // Also mirror the adult contact into Phase 4 Bonds for unified continuity
+    if (res?.ok && peer) {
+      void this.executePhase4Action(
+        {
+          actionType: 'add_bond',
+          subjectProfile: {
+            subjectId: peer.peerId,
+            displayName: peer.displayName,
+            ageYears: peer.ageYears,
+            occupation: peer.occupation,
+            cityId: peer.cityId,
+            subjectOpenToRomance: true,
+          },
+        },
+        true,
+      );
+    }
+    return res;
+  }
+
+  public declineNearbyPeer(peerId: string): Promise<Phase5ActionResult | null> {
+    return this.executePhase5Action({ actionType: 'decline_peer', peerId });
+  }
+
+  public sendPhoneMessage(
+    contactId: string,
+    messageBody: string,
+    messageKind: 'text' | 'voice_note' = 'text',
+  ): Promise<Phase5ActionResult | null> {
+    this.playerPose = messageKind === 'voice_note' ? 'phone_call' : 'texting';
+    this.actionPoseTimer = 1.6;
+    this.audio.playInteractCue('furniture');
+    return this.executePhase5Action({
+      actionType: 'send_message',
+      contactId,
+      messageBody,
+      messageKind,
+    });
+  }
+
+  public markPhoneThreadRead(contactId: string): Promise<Phase5ActionResult | null> {
+    return this.executePhase5Action({ actionType: 'mark_thread_read', contactId }, true);
+  }
+
+  public sendPhoneInvitation(
+    contactId: string,
+    inviteTitle: string,
+    venueLabel: string,
+    inviteNote?: string,
+  ): Promise<Phase5ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase5Action({
+      actionType: 'send_invitation',
+      contactId,
+      inviteTitle,
+      venueLabel,
+      inviteNote,
+    });
+  }
+
+  public respondPhoneInvitation(
+    invitationId: string,
+    invitationResponse: 'accepted' | 'declined',
+  ): Promise<Phase5ActionResult | null> {
+    this.audio.playInteractCue('furniture');
+    return this.executePhase5Action({
+      actionType: 'respond_invitation',
+      invitationId,
+      invitationResponse,
+    });
+  }
+
+  public toggleMutePhoneContact(contactId: string): Promise<Phase5ActionResult | null> {
+    return this.executePhase5Action({ actionType: 'toggle_mute_contact', contactId });
+  }
+
+  public toggleBlockPhoneContact(contactId: string): Promise<Phase5ActionResult | null> {
+    return this.executePhase5Action({ actionType: 'toggle_block_contact', contactId });
+  }
+
+  public reportPhoneContact(contactId: string, reason?: string): Promise<Phase5ActionResult | null> {
+    return this.executePhase5Action({
+      actionType: 'report_contact',
+      contactId,
+      reportReason: reason,
+    });
+  }
+
+  // ==================== Phase 6 Shared Events, Soft Gifts & Favor Ledger ====================
+
+  private async executePhase6Action(
+    partial: Omit<
+      Phase6ActionRequest,
+      'schema' | 'idempotencyKey' | 'expectedRevision' | 'clientAtIso' | 'cityId' | 'districtId' | 'characterId' | 'characterName'
+    >,
+    logInteractionType?: InteractionType,
+    logNote?: string,
+  ): Promise<Phase6ActionResult | null> {
+    if (!this.district || this.destroyed) return null;
+    const identity = this.hostAdapter.getAuthenticatedIdentity();
+    const districtCityId = this.district.city.cityId;
+    const districtId = this.district.city.districtId;
+
+    const buildRequest = (expectedRevision: number): Phase6ActionRequest => ({
+      ...partial,
+      schema: PHASE6_SHARED_SCHEMA,
+      idempotencyKey: `p6_${Date.now()}_${++this.phase6ActionSeq}_${partial.actionType}`,
+      expectedRevision,
+      clientAtIso: new Date().toISOString(),
+      cityId: districtCityId,
+      districtId,
+      characterId: identity.playerCharacterId,
+      characterName: this.identityState.biography.preferredName || identity.playerCharacterName,
+    });
+
+    try {
+      let res = await this.phase6HostPort.applyPhase6Action(
+        buildRequest(this.sharedState.revision),
+      );
+      if (!res.ok && res.rejectCode === 'revision_conflict') {
+        this.sharedState = res.state;
+        res = await this.phase6HostPort.applyPhase6Action(
+          buildRequest(this.sharedState.revision),
+        );
+      }
+      if (this.destroyed) return null;
+
+      this.sharedState = res.state;
+      this.showToast(res.message);
+      if (res.ok && logInteractionType) {
+        this.hostAdapter.recordInteraction({
+          trcUserId: identity.trcUserId,
+          playerCharacterId: identity.playerCharacterId,
+          cityId: districtCityId,
+          districtId,
+          interactionId: partial.interactionId ?? `japa:${districtCityId}:${partial.actionType}`,
+          interactionType: logInteractionType,
+          targetId: partial.eventId ?? partial.giftId,
+          note: logNote ?? res.message,
+        });
+      }
+      this.emitHudSnapshot(true);
+      return res;
+    } catch {
+      this.showToast('Shared social ledger action could not be synced.');
+      this.emitHudSnapshot(true);
+      return null;
+    }
+  }
+
+  public hostSharedEvent(payload: {
+    title: string;
+    venueLabel: string;
+    category: SharedEventCategory;
+    description: string;
+    startsLabel?: string;
+  }): Promise<Phase6ActionResult | null> {
+    this.playerPose = 'cheer';
+    this.actionPoseTimer = 1.8;
+    this.audio.playInteractCue('city');
+    return this.executePhase6Action(
+      { actionType: 'host_event', hostEventPayload: payload },
+      'plaza_board',
+      `Hosted shared event: ${payload.title}`,
+    );
+  }
+
+  public attendSharedEvent(eventId: string): Promise<Phase6ActionResult | null> {
+    this.playerPose = 'wave';
+    this.actionPoseTimer = 1.6;
+    this.audio.playInteractCue('city');
+    return this.executePhase6Action(
+      { actionType: 'attend_event', eventId },
+      'plaza_board',
+      `Attended shared event ${eventId}`,
+    );
+  }
+
+  public sendSoftGift(
+    giftId: string,
+    recipientId: string,
+    recipientName: string,
+    giftNote?: string,
+  ): Promise<Phase6ActionResult | null> {
+    this.playerPose = 'thumbs_up';
+    this.actionPoseTimer = 1.6;
+    this.audio.playInteractCue('city');
+    return this.executePhase6Action(
+      { actionType: 'send_soft_gift', giftId, recipientId, recipientName, giftNote },
+      'social_venue',
+      `Sent soft gift ${giftId} to ${recipientName}`,
+    );
   }
 
   public triggerSofaRest(): void {
@@ -2210,6 +2827,12 @@ export class JapaEngine {
       activeDailyLifeMenu: this.activeDailyLifeMenu,
       identity: toPhase3HudSlice(this.identityState, this.phase3HostPort.authorityMode),
       identityState: this.identityState,
+      relationships: toPhase4HudSlice(this.relationshipsState, this.phase4HostPort.authorityMode),
+      relationshipsState: this.relationshipsState,
+      social: toPhase5HudSlice(this.socialState, this.phase5HostPort.authorityMode),
+      socialState: this.socialState,
+      shared: toPhase6HudSlice(this.sharedState, this.phase6HostPort.authorityMode),
+      sharedState: this.sharedState,
       toastMessage: this.toastMessage,
       isSoftwareGl: this.isSoftwareGl,
       fpsEstimate: this.fpsEstimate,

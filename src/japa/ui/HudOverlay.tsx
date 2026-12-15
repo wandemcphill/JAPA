@@ -12,8 +12,12 @@ import {
   Eye,
   Globe,
   GraduationCap,
+  Heart,
+  HeartHandshake,
+  MapPin,
   Pause,
   SlidersHorizontal,
+  Smartphone,
   Sun,
   UserRound,
   Volume2,
@@ -28,15 +32,33 @@ import {
   EnvironmentPresetId,
   InteriorType,
   Phase3HubTab,
+  Phase4HubTab,
+  PhoneSectionTab,
+  SharedSocialHubTab,
   VehicleSpawnConfig,
   WeatherMode,
 } from '../contracts/types';
 import type { BiographyPatch, Phase3ActionResult } from '../../lib/japa/phase3';
+import type {
+  ConsentBoundaryPatch,
+  Phase4ActionResult,
+  RelationshipStage,
+  SocialInteractionKind,
+} from '../../lib/japa/phase4';
+import type {
+  LocationShareScope,
+  Phase5ActionResult,
+  PresenceStatus,
+} from '../../lib/japa/phase5';
+import type { Phase6ActionResult, SharedEventCategory } from '../../lib/japa/phase6';
 import { computeTimeOfDayState } from '../sim/interactionSystem';
 import { CharacterPanel } from './CharacterPanel';
 import { DailyLifeMenuModal } from './DailyLifeMenuModal';
 import { EnvironmentPanel } from './EnvironmentPanel';
 import { IdentityCareerPanel } from './IdentityCareerPanel';
+import { JapaPhonePanel } from './JapaPhonePanel';
+import { RelationshipsPanel } from './RelationshipsPanel';
+import { SharedSocialPanel, SoftGiftRecipientOption } from './SharedSocialPanel';
 import { VitalsHud } from './VitalsHud';
 
 function getShortVehicleLabel(v: VehicleSpawnConfig): string {
@@ -59,12 +81,21 @@ interface HudOverlayProps {
   dockExpanded: boolean;
   vitalsOpen: boolean;
   identityHubTab: Phase3HubTab | null;
+  relationshipsHubTab: Phase4HubTab | null;
+  phoneTab: PhoneSectionTab | null;
+  sharedHubTab: SharedSocialHubTab | null;
   envPanelOpen: boolean;
   charPanelOpen: boolean;
   onToggleDock: () => void;
   onToggleVitals: () => void;
   onOpenIdentityHub: (tab: Phase3HubTab) => void;
   onCloseIdentityHub: () => void;
+  onOpenRelationshipsHub: (tab: Phase4HubTab) => void;
+  onCloseRelationshipsHub: () => void;
+  onOpenPhone: (tab: PhoneSectionTab) => void;
+  onClosePhone: () => void;
+  onOpenSharedHub: (tab: SharedSocialHubTab) => void;
+  onCloseSharedHub: () => void;
   onUpdateBiography: (patch: BiographyPatch) => Promise<Phase3ActionResult | null>;
   onEnrollCourse: (courseId: string) => Promise<Phase3ActionResult | null>;
   onStudySession: () => Promise<Phase3ActionResult | null>;
@@ -74,6 +105,68 @@ interface HudOverlayProps {
   onResignJob: () => Promise<Phase3ActionResult | null>;
   onWorkShift: () => Promise<Phase3ActionResult | null>;
   onQuickCampus: () => void;
+  onQuickPlaza: () => void;
+  onSocialInteract: (
+    subjectId: string,
+    interactionKind: SocialInteractionKind,
+    venueId?: string,
+  ) => Promise<Phase4ActionResult | null>;
+  onProposeStage: (
+    subjectId: string,
+    targetStage: RelationshipStage,
+  ) => Promise<Phase4ActionResult | null>;
+  onUpdateBoundaries: (patch: ConsentBoundaryPatch) => Promise<Phase4ActionResult | null>;
+  onToggleBlockRelationship: (
+    subjectId: string,
+    blocked?: boolean,
+  ) => Promise<Phase4ActionResult | null>;
+  onReportRelationshipSubject: (
+    subjectId: string,
+    reason?: string,
+  ) => Promise<Phase4ActionResult | null>;
+  onUpdatePresence: (patch: {
+    status?: PresenceStatus;
+    discoverable?: boolean;
+    locationSharing?: LocationShareScope;
+    locationDurationMinutes?: number;
+  }) => Promise<Phase5ActionResult | null>;
+  onCheckinLobbyNode: (lobbyNodeLabel?: string) => Promise<Phase5ActionResult | null>;
+  onIntroducePeer: (peerId: string) => Promise<Phase5ActionResult | null>;
+  onExchangePeerContact: (peerId: string) => Promise<Phase5ActionResult | null>;
+  onDeclinePeer: (peerId: string) => Promise<Phase5ActionResult | null>;
+  onSendMessage: (
+    contactId: string,
+    body: string,
+    kind?: 'text' | 'voice_note',
+  ) => Promise<Phase5ActionResult | null>;
+  onMarkThreadRead: (contactId: string) => Promise<Phase5ActionResult | null>;
+  onSendInvitation: (
+    contactId: string,
+    title: string,
+    venueLabel: string,
+    note?: string,
+  ) => Promise<Phase5ActionResult | null>;
+  onRespondInvitation: (
+    invitationId: string,
+    response: 'accepted' | 'declined',
+  ) => Promise<Phase5ActionResult | null>;
+  onToggleMuteContact: (contactId: string) => Promise<Phase5ActionResult | null>;
+  onToggleBlockContact: (contactId: string) => Promise<Phase5ActionResult | null>;
+  onReportContact: (contactId: string, reason?: string) => Promise<Phase5ActionResult | null>;
+  onHostSharedEvent: (payload: {
+    title: string;
+    venueLabel: string;
+    category: SharedEventCategory;
+    description: string;
+    startsLabel?: string;
+  }) => Promise<Phase6ActionResult | null>;
+  onAttendSharedEvent: (eventId: string) => Promise<Phase6ActionResult | null>;
+  onSendSoftGift: (
+    giftId: string,
+    recipientId: string,
+    recipientName: string,
+    note?: string,
+  ) => Promise<Phase6ActionResult | null>;
   onToggleEnvPanel: () => void;
   onToggleCharPanel: () => void;
   onSelectCharacter: (presetOrUrl: string) => void;
@@ -105,12 +198,21 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   dockExpanded,
   vitalsOpen,
   identityHubTab,
+  relationshipsHubTab,
+  phoneTab,
+  sharedHubTab,
   envPanelOpen,
   charPanelOpen,
   onToggleDock,
   onToggleVitals,
   onOpenIdentityHub,
   onCloseIdentityHub,
+  onOpenRelationshipsHub,
+  onCloseRelationshipsHub,
+  onOpenPhone,
+  onClosePhone,
+  onOpenSharedHub,
+  onCloseSharedHub,
   onUpdateBiography,
   onEnrollCourse,
   onStudySession,
@@ -120,6 +222,27 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onResignJob,
   onWorkShift,
   onQuickCampus,
+  onQuickPlaza,
+  onSocialInteract,
+  onProposeStage,
+  onUpdateBoundaries,
+  onToggleBlockRelationship,
+  onReportRelationshipSubject,
+  onUpdatePresence,
+  onCheckinLobbyNode,
+  onIntroducePeer,
+  onExchangePeerContact,
+  onDeclinePeer,
+  onSendMessage,
+  onMarkThreadRead,
+  onSendInvitation,
+  onRespondInvitation,
+  onToggleMuteContact,
+  onToggleBlockContact,
+  onReportContact,
+  onHostSharedEvent,
+  onAttendSharedEvent,
+  onSendSoftGift,
   onToggleEnvPanel,
   onToggleCharPanel,
   onSelectCharacter,
@@ -146,6 +269,29 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 }) => {
   const tod = computeTimeOfDayState(hud.timeOfDay);
   const cityVehicles = getCityById(hud.cityId)?.vehicles ?? [];
+  const anyHubOpen = Boolean(identityHubTab || relationshipsHubTab || phoneTab || sharedHubTab);
+  const phoneAlerts = hud.social.unreadMessageCount + hud.social.pendingInvitationCount;
+
+  const softGiftRecipients: SoftGiftRecipientOption[] = React.useMemo(() => {
+    const map = new Map<string, SoftGiftRecipientOption>();
+    for (const bond of hud.relationshipsState.bonds) {
+      if (!bond.blocked) {
+        map.set(bond.subjectId, { id: bond.subjectId, name: bond.displayName, cityId: bond.cityId });
+      }
+    }
+    for (const contact of hud.socialState.contacts) {
+      if (!contact.blocked && !map.has(contact.contactId)) {
+        map.set(contact.contactId, {
+          id: contact.contactId,
+          name: contact.displayName,
+          cityId: contact.cityId,
+        });
+      }
+    }
+    return [...map.values()].sort(
+      (a, b) => (a.cityId === hud.cityId ? -1 : 0) - (b.cityId === hud.cityId ? -1 : 0),
+    );
+  }, [hud.relationshipsState.bonds, hud.socialState.contacts, hud.cityId]);
 
   const interactPromptText = hud.activeVehicleName
     ? `Exit ${hud.activeVehicleName}`
@@ -206,7 +352,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 onOpenIdentityHub('overview');
               }
             }}
-            className="w-[232px] text-left px-3 py-2 rounded-md border border-white/12 hover:border-[#d99b43] pointer-events-auto transition-colors cursor-pointer"
+            className={`${anyHubOpen ? 'hidden md:block' : 'block'} w-[232px] text-left px-3 py-2 rounded-md border border-white/12 hover:border-[#d99b43] pointer-events-auto transition-colors cursor-pointer`}
             style={{ backgroundColor: 'rgba(13, 16, 22, 0.84)' }}
           >
             <div className="flex items-baseline justify-between gap-2">
@@ -226,11 +372,68 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </button>
 
-          {vitalsOpen && <VitalsHud vitalsSlice={hud.vitals} />}
+          {/* Compact Emotion & Soft Favor Strip (strictly Favor, never Coin/wallet) */}
+          <div
+            data-testid="japa-emotion-favor-strip"
+            className={`${anyHubOpen ? 'hidden md:grid' : 'grid'} w-[232px] rounded-md border border-white/12 pointer-events-auto grid-cols-2 divide-x divide-white/10 overflow-hidden`}
+            style={{ backgroundColor: 'rgba(13, 16, 22, 0.84)' }}
+          >
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-emotion-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                if (relationshipsHubTab) {
+                  onCloseRelationshipsHub();
+                } else {
+                  onOpenRelationshipsHub('emotions');
+                }
+              }}
+              className="px-2.5 py-1.5 text-left hover:bg-white/[0.05] transition-colors cursor-pointer"
+            >
+              <div className="text-[10px] uppercase tracking-[0.1em] text-[#a59f92] truncate">
+                {hud.relationships.dominantMoodLabel}
+              </div>
+              <div className="font-mono-num text-[11px] text-[#f5f2eb] truncate">
+                Trust {Math.round(hud.relationships.emotions.trust)}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-favor-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                if (sharedHubTab) {
+                  onCloseSharedHub();
+                } else {
+                  onOpenSharedHub('events');
+                }
+              }}
+              className="px-2.5 py-1.5 text-left hover:bg-white/[0.05] transition-colors cursor-pointer"
+            >
+              <div className="text-[10px] uppercase tracking-[0.1em] text-[#a59f92]">
+                Social Favor
+              </div>
+              <div className="font-mono-num text-[11px] font-semibold text-[#e6b15c] truncate">
+                {hud.shared.favorBalance} {hud.shared.favorLabel}
+              </div>
+            </button>
+          </div>
+
+          {vitalsOpen && (
+            <div className={anyHubOpen ? 'hidden md:block' : 'block'}>
+              <VitalsHud vitalsSlice={hud.vitals} />
+            </div>
+          )}
         </div>
 
         {/* Top-Right Compact Utility Buttons */}
-        <div className="flex items-center gap-1.5 pointer-events-auto">
+        <div
+          className={`${anyHubOpen ? 'hidden md:flex' : 'flex'} items-center justify-end flex-wrap gap-1 sm:gap-1.5 pointer-events-auto max-w-[160px] sm:max-w-none`}
+        >
           <button
             type="button"
             tabIndex={-1}
@@ -245,7 +448,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 onOpenIdentityHub('overview');
               }
             }}
-            className={`h-9 px-3 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`h-9 px-2.5 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
               identityHubTab
                 ? 'border-[#d99b43] text-[#f7f4ec]'
                 : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
@@ -255,7 +458,100 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             }}
           >
             <Briefcase className="w-3.5 h-3.5 text-[#d99b43]" />
-            <span className="hidden sm:inline">Career</span>
+            <span className="hidden lg:inline">Career</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-bonds-btn"
+            aria-expanded={Boolean(relationshipsHubTab)}
+            aria-label="Open Relationships, Emotions and Boundaries Hub"
+            title="Bonds & Emotions (B)"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              if (relationshipsHubTab) {
+                onCloseRelationshipsHub();
+              } else {
+                onOpenRelationshipsHub('bonds');
+              }
+            }}
+            className={`h-9 px-2.5 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+              relationshipsHubTab
+                ? 'border-[#d99b43] text-[#f7f4ec]'
+                : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
+            }`}
+            style={{
+              backgroundColor: relationshipsHubTab
+                ? 'rgba(34, 28, 20, 0.92)'
+                : 'rgba(13, 16, 22, 0.84)',
+            }}
+          >
+            <Heart className="w-3.5 h-3.5 text-[#d99b43]" />
+            <span className="hidden lg:inline">Bonds</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-phone-btn"
+            aria-expanded={Boolean(phoneTab)}
+            aria-label="Open In-World JAPA Phone"
+            title="JAPA Phone (K)"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              if (phoneTab) {
+                onClosePhone();
+              } else {
+                onOpenPhone('contacts');
+              }
+            }}
+            className={`h-9 px-2.5 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+              phoneTab
+                ? 'border-[#d99b43] text-[#f7f4ec]'
+                : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
+            }`}
+            style={{
+              backgroundColor: phoneTab ? 'rgba(34, 28, 20, 0.92)' : 'rgba(13, 16, 22, 0.84)',
+            }}
+          >
+            <Smartphone className="w-3.5 h-3.5 text-[#d99b43]" />
+            <span className="hidden lg:inline">Phone</span>
+            {phoneAlerts > 0 && (
+              <span className="font-mono-num text-[11px] font-semibold text-[#e6b15c]">
+                {phoneAlerts}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-shared-btn"
+            aria-expanded={Boolean(sharedHubTab)}
+            aria-label="Open Shared Events, Soft Gifts and Favor Ledger"
+            title="Shared Events & Favor (G)"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              if (sharedHubTab) {
+                onCloseSharedHub();
+              } else {
+                onOpenSharedHub('events');
+              }
+            }}
+            className={`h-9 px-2.5 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+              sharedHubTab
+                ? 'border-[#d99b43] text-[#f7f4ec]'
+                : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
+            }`}
+            style={{
+              backgroundColor: sharedHubTab
+                ? 'rgba(34, 28, 20, 0.92)'
+                : 'rgba(13, 16, 22, 0.84)',
+            }}
+          >
+            <HeartHandshake className="w-3.5 h-3.5 text-[#d99b43]" />
+            <span className="hidden lg:inline">Shared</span>
           </button>
 
           <button
@@ -268,7 +564,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               e.currentTarget.blur();
               onToggleVitals();
             }}
-            className={`h-9 px-3 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`h-9 px-2.5 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
               vitalsOpen
                 ? 'border-[#d99b43] text-[#f7f4ec]'
                 : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
@@ -276,7 +572,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             style={{ backgroundColor: vitalsOpen ? 'rgba(34, 28, 20, 0.92)' : 'rgba(13, 16, 22, 0.84)' }}
           >
             <Activity className="w-3.5 h-3.5 text-[#d99b43]" />
-            <span className="hidden sm:inline">Vitals</span>
+            <span className="hidden lg:inline">Vitals</span>
           </button>
 
           <button
@@ -289,7 +585,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               e.currentTarget.blur();
               onToggleCharPanel();
             }}
-            className={`h-9 px-3 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`h-9 px-2.5 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
               charPanelOpen
                 ? 'border-[#d99b43] text-[#f7f4ec]'
                 : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
@@ -297,7 +593,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             style={{ backgroundColor: charPanelOpen ? 'rgba(34, 28, 20, 0.92)' : 'rgba(13, 16, 22, 0.84)' }}
           >
             <UserRound className="w-3.5 h-3.5 text-[#d99b43]" />
-            <span className="hidden sm:inline">Character</span>
+            <span className="hidden lg:inline">Character</span>
           </button>
 
           <button
@@ -310,7 +606,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               e.currentTarget.blur();
               onToggleEnvPanel();
             }}
-            className={`h-9 px-3 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+            className={`h-9 px-2.5 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
               envPanelOpen
                 ? 'border-[#d99b43] text-[#f7f4ec]'
                 : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
@@ -318,7 +614,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             style={{ backgroundColor: envPanelOpen ? 'rgba(34, 28, 20, 0.92)' : 'rgba(13, 16, 22, 0.84)' }}
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#d99b43]" />
-            <span className="hidden sm:inline">Environment</span>
+            <span className="hidden lg:inline">Environment</span>
           </button>
 
           <button
@@ -330,11 +626,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               e.currentTarget.blur();
               onOpenTravel();
             }}
-            className="h-9 px-3 rounded-md border border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
+            className="h-9 px-2.5 rounded-md border border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
             style={{ backgroundColor: 'rgba(13, 16, 22, 0.84)' }}
           >
             <Globe className="w-3.5 h-3.5 text-[#d99b43]" />
-            <span className="hidden sm:inline">Cities</span>
+            <span className="hidden lg:inline">Cities</span>
           </button>
 
           <button
@@ -414,7 +710,60 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           />
         )}
 
-        {!identityHubTab && hud.activeDailyLifeMenu && (
+        {relationshipsHubTab && (
+          <RelationshipsPanel
+            cityId={hud.cityId}
+            activeTab={relationshipsHubTab}
+            dominantMoodLabel={hud.relationships.dominantMoodLabel}
+            relationshipsState={hud.relationshipsState}
+            onSelectTab={onOpenRelationshipsHub}
+            onSocialInteract={onSocialInteract}
+            onProposeStage={onProposeStage}
+            onUpdateBoundaries={onUpdateBoundaries}
+            onToggleBlock={onToggleBlockRelationship}
+            onReportSubject={onReportRelationshipSubject}
+            onClose={onCloseRelationshipsHub}
+          />
+        )}
+
+        {phoneTab && (
+          <JapaPhonePanel
+            cityId={hud.cityId}
+            activeTab={phoneTab}
+            socialState={hud.socialState}
+            authorityMode={hud.social.authorityMode}
+            onSelectTab={onOpenPhone}
+            onUpdatePresence={onUpdatePresence}
+            onCheckinLobbyNode={onCheckinLobbyNode}
+            onIntroducePeer={onIntroducePeer}
+            onExchangePeerContact={onExchangePeerContact}
+            onDeclinePeer={onDeclinePeer}
+            onSendMessage={onSendMessage}
+            onMarkThreadRead={onMarkThreadRead}
+            onSendInvitation={onSendInvitation}
+            onRespondInvitation={onRespondInvitation}
+            onToggleMuteContact={onToggleMuteContact}
+            onToggleBlockContact={onToggleBlockContact}
+            onReportContact={onReportContact}
+            onClose={onClosePhone}
+          />
+        )}
+
+        {sharedHubTab && (
+          <SharedSocialPanel
+            cityId={hud.cityId}
+            activeTab={sharedHubTab}
+            sharedState={hud.sharedState}
+            recipientOptions={softGiftRecipients}
+            onSelectTab={onOpenSharedHub}
+            onHostEvent={onHostSharedEvent}
+            onAttendEvent={onAttendSharedEvent}
+            onSendSoftGift={onSendSoftGift}
+            onClose={onCloseSharedHub}
+          />
+        )}
+
+        {!anyHubOpen && hud.activeDailyLifeMenu && (
           <DailyLifeMenuModal
             menu={hud.activeDailyLifeMenu}
             cityId={hud.cityId}
@@ -425,7 +774,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           />
         )}
 
-        {!identityHubTab && !hud.activeDailyLifeMenu && interactPromptText && (
+        {!anyHubOpen && !hud.activeDailyLifeMenu && interactPromptText && (
           <div className="pointer-events-auto flex items-center gap-2">
             <button
               type="button"
@@ -588,7 +937,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
 
               {/* Direct Vehicle & Interior Inspection Shortcuts */}
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center justify-center gap-1">
                 {hud.activeVehicleName ? (
                   <button
                     type="button"
@@ -603,7 +952,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     <span>Exit Vehicle</span>
                   </button>
                 ) : (
-                  <div className="flex items-center gap-1 pr-2 border-r border-white/12">
+                  <div className="flex flex-wrap items-center justify-center gap-1 sm:pr-2 sm:border-r sm:border-white/12">
                     <Car className="w-3.5 h-3.5 text-[#d99b43] mr-0.5 shrink-0" />
                     {cityVehicles.map((veh, idx) => (
                       <button
@@ -696,6 +1045,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     >
                       <GraduationCap className="w-3.5 h-3.5" />
                       <span>Campus</span>
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="dock-plaza-btn"
+                      title="Visit district Plaza Social Board & Presence Lobby Node"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onQuickPlaza();
+                      }}
+                      className="px-2 py-1 text-xs rounded text-[#e5be78] hover:text-white hover:bg-white/8 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                      <span>Plaza</span>
                     </button>
                   </>
                 )}

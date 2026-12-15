@@ -1,5 +1,19 @@
 import type { Phase2HudVitalsSlice } from '../../lib/japa/phase2/types';
 import type { IdentityState, Phase3HudIdentitySlice } from '../../lib/japa/phase3/types';
+import type {
+  Phase4HudRelationshipsSlice,
+  RelationshipsState,
+} from '../../lib/japa/phase4/types';
+import type {
+  PhoneSectionTab,
+  Phase5HudSocialSlice,
+  SocialPhoneState,
+} from '../../lib/japa/phase5/types';
+import type {
+  Phase6HudSharedSlice,
+  SharedSocialHubTab,
+  SharedSocialState,
+} from '../../lib/japa/phase6/types';
 
 export type GameScreenState = 'title' | 'playing' | 'paused';
 
@@ -222,6 +236,9 @@ export type InteractionType =
   | 'school_board'
   | 'school_desk'
   | 'exam_hall'
+  | 'social_venue'
+  | 'plaza_board'
+  | 'lobby_node'
   | 'greet_npc';
 
 export type Phase3HubTab =
@@ -230,6 +247,15 @@ export type Phase3HubTab =
   | 'education'
   | 'career'
   | 'timeline';
+
+export type Phase4HubTab =
+  | 'emotions'
+  | 'bonds'
+  | 'venues'
+  | 'boundaries'
+  | 'memories';
+
+export type { PhoneSectionTab, SharedSocialHubTab };
 
 export type DailyLifeMenuVenue =
   | 'cafe_counter'
@@ -357,6 +383,12 @@ export interface EngineHudSnapshot {
   activeDailyLifeMenu: DailyLifeMenuContext | null;
   identity: Phase3HudIdentitySlice;
   identityState: IdentityState;
+  relationships: Phase4HudRelationshipsSlice;
+  relationshipsState: RelationshipsState;
+  social: Phase5HudSocialSlice;
+  socialState: SocialPhoneState;
+  shared: Phase6HudSharedSlice;
+  sharedState: SharedSocialState;
   toastMessage: string | null;
   isSoftwareGl: boolean;
   fpsEstimate: number;
