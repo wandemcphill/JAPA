@@ -1,11 +1,13 @@
 import React from 'react';
 import {
+  Activity,
   Building2,
   Car,
   ChevronDown,
   ChevronUp,
   CloudFog,
   CloudRain,
+  Dumbbell,
   Eye,
   Globe,
   Pause,
@@ -28,7 +30,9 @@ import {
 } from '../contracts/types';
 import { computeTimeOfDayState } from '../sim/interactionSystem';
 import { CharacterPanel } from './CharacterPanel';
+import { DailyLifeMenuModal } from './DailyLifeMenuModal';
 import { EnvironmentPanel } from './EnvironmentPanel';
+import { VitalsHud } from './VitalsHud';
 
 function getShortVehicleLabel(v: VehicleSpawnConfig): string {
   const n = v.displayName.toLowerCase();
@@ -48,9 +52,11 @@ interface HudOverlayProps {
   hud: EngineHudSnapshot;
   muted: boolean;
   dockExpanded: boolean;
+  vitalsOpen: boolean;
   envPanelOpen: boolean;
   charPanelOpen: boolean;
   onToggleDock: () => void;
+  onToggleVitals: () => void;
   onToggleEnvPanel: () => void;
   onToggleCharPanel: () => void;
   onSelectCharacter: (presetOrUrl: string) => void;
@@ -62,6 +68,11 @@ interface HudOverlayProps {
   onOpenTravel: () => void;
   onPause: () => void;
   onPrimaryInteract: () => void;
+  onSofaRest: () => void;
+  onSelectDailyFood: (itemId: string) => void;
+  onSelectDailyGym: (activityId: string) => void;
+  onCloseDailyMenu: () => void;
+  onQuickFitness: () => void;
   onSelectPreset: (presetId: EnvironmentPresetId) => void;
   onSetTimeOfDay: (hours: number) => void;
   onSetWeather: (weather: WeatherMode) => void;
@@ -75,9 +86,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
   muted,
   dockExpanded,
+  vitalsOpen,
   envPanelOpen,
   charPanelOpen,
   onToggleDock,
+  onToggleVitals,
   onToggleEnvPanel,
   onToggleCharPanel,
   onSelectCharacter,
@@ -89,6 +102,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onOpenTravel,
   onPause,
   onPrimaryInteract,
+  onSofaRest,
+  onSelectDailyFood,
+  onSelectDailyGym,
+  onCloseDailyMenu,
+  onQuickFitness,
   onSelectPreset,
   onSetTimeOfDay,
   onSetWeather,
@@ -120,34 +138,59 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 sm:p-5">
       {/* Top Perimeter Row: Location Cluster (Left) + Utility Icons (Right) */}
       <div className="flex items-start justify-between gap-4">
-        {/* Top-Left Location & Live Telemetry Cluster */}
-        <div
-          className="px-3.5 py-2.5 rounded-md border border-white/12 pointer-events-auto"
-          style={{ backgroundColor: 'rgba(13, 16, 22, 0.84)' }}
-        >
-          <div className="flex items-baseline gap-2.5">
-            <span className="font-display font-semibold text-base tracking-tight text-[#f5f2eb] whitespace-nowrap">
-              {hud.cityName}
-            </span>
-            <span className="text-xs text-[#b8b3a6] whitespace-nowrap">{hud.districtName}</span>
+        {/* Top-Left Location & Live Vitals Column */}
+        <div className="flex flex-col items-start gap-2">
+          <div
+            className="px-3.5 py-2.5 rounded-md border border-white/12 pointer-events-auto"
+            style={{ backgroundColor: 'rgba(13, 16, 22, 0.84)' }}
+          >
+            <div className="flex items-baseline gap-2.5">
+              <span className="font-display font-semibold text-base tracking-tight text-[#f5f2eb] whitespace-nowrap">
+                {hud.cityName}
+              </span>
+              <span className="text-xs text-[#b8b3a6] whitespace-nowrap">{hud.districtName}</span>
+            </div>
+            <div className="mt-1 flex items-center gap-2 text-xs text-[#c7c2b5] font-mono-num">
+              <span>{tod.formattedClock}</span>
+              <span aria-hidden="true">·</span>
+              <span>{atmosphereSummary}</span>
+              {hud.activeVehicleName && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#e8ae54] font-semibold">
+                    {hud.speedKmh} km/h [{hud.gearLabel}]
+                  </span>
+                </>
+              )}
+            </div>
           </div>
-          <div className="mt-1 flex items-center gap-2 text-xs text-[#c7c2b5] font-mono-num">
-            <span>{tod.formattedClock}</span>
-            <span aria-hidden="true">·</span>
-            <span>{atmosphereSummary}</span>
-            {hud.activeVehicleName && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-[#e8ae54] font-semibold">
-                  {hud.speedKmh} km/h [{hud.gearLabel}]
-                </span>
-              </>
-            )}
-          </div>
+
+          {vitalsOpen && <VitalsHud vitalsSlice={hud.vitals} />}
         </div>
 
         {/* Top-Right Compact Utility Buttons */}
         <div className="flex items-center gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-expanded={vitalsOpen}
+            aria-label="Toggle daily vitals HUD"
+            title="Daily Vitals (N)"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleVitals();
+            }}
+            className={`h-9 px-3 rounded-md border flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+              vitalsOpen
+                ? 'border-[#d99b43] text-[#f7f4ec]'
+                : 'border-white/12 text-[#ebe7de] hover:border-[#d99b43] hover:text-white'
+            }`}
+            style={{ backgroundColor: vitalsOpen ? 'rgba(34, 28, 20, 0.92)' : 'rgba(13, 16, 22, 0.84)' }}
+          >
+            <Activity className="w-3.5 h-3.5 text-[#d99b43]" />
+            <span className="hidden sm:inline">Vitals</span>
+          </button>
+
           <button
             type="button"
             tabIndex={-1}
@@ -265,22 +308,50 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         )}
 
-        {interactPromptText && (
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onPrimaryInteract();
-            }}
-            className="pointer-events-auto px-4 py-2 rounded-md border border-[#d99b43] text-sm font-medium text-[#f7f4ec] hover:bg-[#2a2216] flex items-center gap-2.5 cursor-pointer whitespace-nowrap"
-            style={{ backgroundColor: 'rgba(18, 19, 24, 0.92)' }}
-          >
-            <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 rounded bg-[#d99b43] text-[#111317]">
-              E
-            </span>
-            <span>{interactPromptText}</span>
-          </button>
+        {hud.activeDailyLifeMenu && (
+          <DailyLifeMenuModal
+            menu={hud.activeDailyLifeMenu}
+            cityId={hud.cityId}
+            vitals={hud.vitals.vitals}
+            onSelectFood={onSelectDailyFood}
+            onSelectGym={onSelectDailyGym}
+            onClose={onCloseDailyMenu}
+          />
+        )}
+
+        {!hud.activeDailyLifeMenu && interactPromptText && (
+          <div className="pointer-events-auto flex items-center gap-2">
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPrimaryInteract();
+              }}
+              className="px-4 py-2 rounded-md border border-[#d99b43] text-sm font-medium text-[#f7f4ec] hover:bg-[#2a2216] flex items-center gap-2.5 cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(18, 19, 24, 0.92)' }}
+            >
+              <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 rounded bg-[#d99b43] text-[#111317]">
+                E
+              </span>
+              <span>{interactPromptText}</span>
+            </button>
+
+            {hud.pose === 'sit' && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onSofaRest();
+                }}
+                className="px-3.5 py-2 rounded-md border border-white/20 text-xs sm:text-sm font-medium text-[#f2eee5] hover:border-[#d99b43] hover:bg-[#2a2216] cursor-pointer whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(18, 19, 24, 0.92)' }}
+              >
+                Rest (+Energy)
+              </button>
+            )}
+          </div>
         )}
 
         {charPanelOpen && (
@@ -493,6 +564,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                       className="px-2 py-1 text-xs rounded text-[#cfc9bc] hover:text-white hover:bg-white/8 cursor-pointer whitespace-nowrap"
                     >
                       Office
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      title="Visit district outdoor fitness & park workout station"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onQuickFitness();
+                      }}
+                      className="px-2 py-1 text-xs rounded text-[#e5be78] hover:text-white hover:bg-white/8 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <Dumbbell className="w-3.5 h-3.5" />
+                      <span>Fitness</span>
                     </button>
                   </>
                 )}

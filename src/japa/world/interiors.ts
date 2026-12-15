@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PHASE2_INTERACTION_IDS } from '../../lib/japa/phase2/hostAdapter';
 import { AABB2D, BuildingDoorConfig, CityId, InteractablePoint, Vec3 } from '../contracts/types';
 import { makeBuildingAABB } from '../sim/collision';
 import {
@@ -381,7 +382,7 @@ export function buildFurnishedInterior(
       radius: 2.0,
     });
 
-    // 4. Quaternius Fridge & Bookshelf enriching the residence
+    // 4. Quaternius Fridge (interactive!) & Bookshelf enriching the residence
     addDecorSlot(
       'res_fridge_01',
       5.85,
@@ -389,6 +390,14 @@ export function buildFurnishedInterior(
       { url: JAPA_GLB_ASSETS.qFridge, fitMode: 'height', targetHeight: 1.95, rotationY: -Math.PI / 2 },
       [0.85, 0.85],
     );
+    interactables.push({
+      interactionId: PHASE2_INTERACTION_IDS.fridgeTake(cityId, building.buildingId),
+      type: 'fridge_take',
+      label: 'Refrigerator',
+      actionVerb: 'Open Fridge',
+      position: { x: 5.05, y: 0, z: 1.2 },
+      radius: 1.9,
+    });
     addDecorSlot(
       'res_bookshelf_01',
       -3.2,
@@ -396,6 +405,81 @@ export function buildFurnishedInterior(
       { url: JAPA_GLB_ASSETS.qBookshelf, fitMode: 'height', targetHeight: 2.05, rotationY: 0 },
       [1.3, 0.55],
     );
+
+    // 5. Phase 2 Walk-in Bathroom Shower & Wash Corner (back-right corner, clear of Queen Bed)
+    const showerGroup = new THREE.Group();
+    showerGroup.position.set(5.8, 0, -4.65);
+    const tileMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xcad3d8, roughness: 0.35, metalness: 0.08 }));
+    const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc7cdd4, roughness: 0.2, metalness: 0.88 }));
+    const glassMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd8ecf5,
+        transparent: true,
+        opacity: 0.32,
+        roughness: 0.12,
+        metalness: 0.15,
+      }),
+    );
+    const tray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 0.08, 1.5)), linenMat);
+    tray.position.y = 0.04;
+    const tileBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.48, 2.45, 0.06)), tileMat);
+    tileBack.position.set(0, 1.25, -0.72);
+    const tileRight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 2.45, 1.48)), tileMat);
+    tileRight.position.set(0.72, 1.25, 0);
+    const glassPartition = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 2.25, 1.42)), glassMat);
+    glassPartition.position.set(-0.72, 1.16, 0);
+    const riserPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 1.85, 8)), chromeMat);
+    riserPipe.position.set(0.1, 1.35, -0.64);
+    const showerHead = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.1, 0.05, 12)), chromeMat);
+    showerHead.position.set(0.1, 2.25, -0.4);
+    const mixer = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.08, 0.08)), chromeMat);
+    mixer.position.set(0.1, 1.15, -0.62);
+    showerGroup.add(tray, tileBack, tileRight, glassPartition, riserPipe, showerHead, mixer);
+    group.add(showerGroup);
+    colliders.push(makeBuildingAABB('bathroom_shower', 5.8, -4.65, 1.5, 1.5));
+    interactables.push({
+      interactionId: PHASE2_INTERACTION_IDS.bathroomShower(cityId, building.buildingId),
+      type: 'hygiene_shower',
+      label: 'Walk-in Shower',
+      actionVerb: 'Take Shower',
+      position: { x: 4.85, y: 0, z: -3.65 },
+      radius: 2.1,
+    });
+
+    // 6. Phase 2 Home Exercise Mat & Dumbbells (front-left open space)
+    const matGroup = new THREE.Group();
+    matGroup.position.set(-3.6, 0, 3.15);
+    const yogaMat = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.9, 0.025, 0.82)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x3b6359, roughness: 0.85 })),
+    );
+    yogaMat.position.y = 0.015;
+    const yogaRoll = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.075, 0.075, 0.82, 12)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x2f5048, roughness: 0.85 })),
+    );
+    yogaRoll.rotation.x = Math.PI / 2;
+    yogaRoll.position.set(-0.92, 0.08, 0);
+    // Pair of home dumbbells next to the mat
+    const dbBar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.34, 8)), chromeMat);
+    dbBar.rotation.z = Math.PI / 2;
+    dbBar.position.set(0.75, 0.09, -0.58);
+    const dbPlateL = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 10)), metalMat);
+    dbPlateL.rotation.z = Math.PI / 2;
+    dbPlateL.position.set(0.62, 0.09, -0.58);
+    const dbPlateR = dbPlateL.clone();
+    dbPlateR.position.x = 0.88;
+    matGroup.add(yogaMat, yogaRoll, dbBar, dbPlateL, dbPlateR);
+    group.add(matGroup);
+    interactables.push({
+      interactionId: PHASE2_INTERACTION_IDS.homeMat(cityId, building.buildingId),
+      type: 'home_exercise',
+      label: 'Home Exercise Mat',
+      actionVerb: 'Work Out',
+      position: { x: -3.6, y: 0, z: 3.15 },
+      radius: 1.9,
+      facingAngle: 0,
+    });
   } else if (building.interiorType === 'cafe_shop') {
     // 1. Espresso & Pastry Service Counter
     const counterBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.2, 1.02, 0.95)), oakMat);

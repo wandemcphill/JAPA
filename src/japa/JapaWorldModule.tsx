@@ -16,6 +16,11 @@ import { HudOverlay } from './ui/HudOverlay';
 import { PauseModal, TravelModal } from './ui/Modals';
 import { TitleScreen } from './ui/TitleScreen';
 import { JapaEngine } from './world/JapaEngine';
+import {
+  DEFAULT_VITALS,
+  deriveLocomotionModifiers,
+  JapaPhase2HostPort,
+} from '../lib/japa/phase2';
 
 export interface JapaWorldModuleProps {
   /**
@@ -23,9 +28,17 @@ export interface JapaWorldModuleProps {
    * Defaults to LocalDevHostAdapter for isolated development preview.
    */
   hostAdapter?: JapaHostAdapter;
+  /**
+   * Authoritative TRC Phase 2 vitals host port supplied by Grok when mounted inside TRC.
+   * Defaults to LocalPredictivePhase2HostPort using `applyDailyLifeActionLocal`.
+   */
+  phase2HostPort?: JapaPhase2HostPort;
 }
 
-export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter }) => {
+export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
+  hostAdapter,
+  phase2HostPort,
+}) => {
   const adapter = useMemo(() => hostAdapter ?? new LocalDevHostAdapter(), [hostAdapter]);
   const identity = useMemo(() => adapter.getAuthenticatedIdentity(), [adapter]);
   const initialSave = useMemo(() => adapter.loadPlayerState(), [adapter]);
@@ -40,43 +53,59 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter })
   const [webglError, setWebglError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(true);
+  const [vitalsOpen, setVitalsOpen] = useState(true);
   const [envPanelOpen, setEnvPanelOpen] = useState(false);
   const [charPanelOpen, setCharPanelOpen] = useState(false);
   const [travelOpen, setTravelOpen] = useState(false);
 
-  const [hud, setHud] = useState<EngineHudSnapshot>(() => ({
-    screenState: 'title',
-    cityId: defaultCity,
-    cityName: defaultCity === 'london' ? 'London' : defaultCity === 'atlanta' ? 'Atlanta' : 'Lagos',
-    districtName: '',
-    activeInteriorName: null,
-    activeInteriorType: null,
-    activeVehicleName: null,
-    speedKmh: 0,
-    gearLabel: 'FOOT',
-    pose: 'idle',
-    timeOfDay: 16.2,
-    weather: 'clear',
-    fogEnabled: false,
-    cameraMode: 'third_person',
-    nearbyInteractable: null,
-    playerPos: { x: -7.5, y: 0, z: 16 },
-    playerAvatarName: defaultPreset,
-    playerAvatarPreset: defaultPreset,
-    playerAvatarSource: 'loading_ara3d',
-    playerCarryProp: defaultCarryProp,
-    playerExpression: defaultExpression,
-    araLoadedCount: 0,
-    araTotalCount: 5,
-    araVehiclesLoaded: 0,
-    araVehiclesTotal: 3,
-    worldModelsLoaded: 0,
-    worldModelsTotal: 0,
-    activePedestrianCount: 0,
-    toastMessage: null,
-    isSoftwareGl: false,
-    fpsEstimate: 60,
-  }));
+  const [hud, setHud] = useState<EngineHudSnapshot>(() => {
+    const initialMods = deriveLocomotionModifiers(DEFAULT_VITALS);
+    return {
+      screenState: 'title',
+      cityId: defaultCity,
+      cityName: defaultCity === 'london' ? 'London' : defaultCity === 'atlanta' ? 'Atlanta' : 'Lagos',
+      districtName: '',
+      activeInteriorName: null,
+      activeInteriorType: null,
+      activeVehicleName: null,
+      speedKmh: 0,
+      gearLabel: 'FOOT',
+      pose: 'idle',
+      timeOfDay: 16.2,
+      weather: 'clear',
+      fogEnabled: false,
+      cameraMode: 'third_person',
+      nearbyInteractable: null,
+      playerPos: { x: -7.5, y: 0, z: 16 },
+      playerAvatarName: defaultPreset,
+      playerAvatarPreset: defaultPreset,
+      playerAvatarSource: 'loading_ara3d',
+      playerCarryProp: defaultCarryProp,
+      playerExpression: defaultExpression,
+      araLoadedCount: 0,
+      araTotalCount: 5,
+      araVehiclesLoaded: 0,
+      araVehiclesTotal: 3,
+      worldModelsLoaded: 0,
+      worldModelsTotal: 0,
+      activePedestrianCount: 0,
+      vitals: {
+        vitals: { ...DEFAULT_VITALS },
+        vitalRevision: 1,
+        fitnessProgress: 20,
+        locomotionWalkMul: initialMods.walkMul,
+        sprintAllowed: initialMods.sprintAllowed,
+        postureState: initialMods.postureState,
+        locomotionReason: initialMods.reason,
+        activeEffects: [],
+        authorityMode: phase2HostPort?.authorityMode ?? 'local_predictive',
+      },
+      activeDailyLifeMenu: null,
+      toastMessage: null,
+      isSoftwareGl: false,
+      fpsEstimate: 60,
+    };
+  });
 
   // Mount Three.js engine once in isolated ref container so React UI re-renders never reset WebGL
   useEffect(() => {
@@ -97,6 +126,7 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter })
           onWebglError: (msg) => setWebglError(msg),
         },
         paramCity ?? undefined,
+        phase2HostPort,
       );
       engineRef.current = engine;
       if (autoStart) {
@@ -110,7 +140,7 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter })
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [adapter]);
+  }, [adapter, phase2HostPort]);
 
   // Global hotkeys for HUD toggles (M mute, H dock, L env, C character, T travel)
   useEffect(() => {
@@ -133,6 +163,8 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter })
         });
       } else if (e.code === 'KeyH') {
         setDockExpanded((prev) => !prev);
+      } else if (e.code === 'KeyN') {
+        setVitalsOpen((prev) => !prev);
       } else if (e.code === 'KeyL') {
         setCharPanelOpen(false);
         setEnvPanelOpen((prev) => !prev);
@@ -243,6 +275,26 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter })
     setCharPanelOpen((p) => !p);
   }, []);
 
+  const handleSofaRest = useCallback(() => {
+    engineRef.current?.triggerSofaRest();
+  }, []);
+
+  const handleSelectDailyFood = useCallback((itemId: string) => {
+    engineRef.current?.selectDailyLifeFood(itemId);
+  }, []);
+
+  const handleSelectDailyGym = useCallback((activityId: string) => {
+    engineRef.current?.selectDailyLifeGym(activityId);
+  }, []);
+
+  const handleCloseDailyMenu = useCallback(() => {
+    engineRef.current?.closeDailyLifeMenu();
+  }, []);
+
+  const handleQuickFitness = useCallback(() => {
+    engineRef.current?.quickGoToFitnessStation();
+  }, []);
+
   return (
     <main
       className="relative w-full h-full overflow-hidden bg-[#0e1116]"
@@ -258,6 +310,15 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter })
       data-pedestrians={hud.activePedestrianCount}
       data-pose={hud.pose}
       data-expression={hud.playerExpression}
+      data-vital-revision={hud.vitals.vitalRevision}
+      data-locomotion-mul={hud.vitals.locomotionWalkMul}
+      data-sprint-allowed={hud.vitals.sprintAllowed ? 'true' : 'false'}
+      data-vital-hunger={Math.round(hud.vitals.vitals.hunger)}
+      data-vital-hydration={Math.round(hud.vitals.vitals.hydration)}
+      data-vital-energy={Math.round(hud.vitals.vitals.energy)}
+      data-vital-hygiene={Math.round(hud.vitals.vitals.hygiene)}
+      data-vital-fitness={Math.round(hud.vitals.vitals.fitness)}
+      data-vital-health={Math.round(hud.vitals.vitals.health)}
     >
       {/* Isolated full-bleed 3D WebGL Canvas Container */}
       <div
@@ -291,9 +352,11 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter })
           hud={hud}
           muted={muted}
           dockExpanded={dockExpanded}
+          vitalsOpen={vitalsOpen}
           envPanelOpen={envPanelOpen}
           charPanelOpen={charPanelOpen}
           onToggleDock={() => setDockExpanded((p) => !p)}
+          onToggleVitals={() => setVitalsOpen((p) => !p)}
           onToggleEnvPanel={handleToggleEnvPanel}
           onToggleCharPanel={handleToggleCharPanel}
           onSelectCharacter={handleSelectCharacter}
@@ -305,6 +368,11 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({ hostAdapter })
           onOpenTravel={() => setTravelOpen(true)}
           onPause={handlePause}
           onPrimaryInteract={handlePrimaryInteract}
+          onSofaRest={handleSofaRest}
+          onSelectDailyFood={handleSelectDailyFood}
+          onSelectDailyGym={handleSelectDailyGym}
+          onCloseDailyMenu={handleCloseDailyMenu}
+          onQuickFitness={handleQuickFitness}
           onSelectPreset={handleSelectPreset}
           onSetTimeOfDay={handleSetTimeOfDay}
           onSetWeather={handleSetWeather}

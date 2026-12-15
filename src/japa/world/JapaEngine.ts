@@ -14,14 +14,26 @@ import {
   CameraMode,
   CharacterPose,
   CityId,
+  DailyLifeMenuContext,
   EngineHudSnapshot,
   EnvironmentPresetId,
   GameScreenState,
   InteractablePoint,
+  InteractionType,
   JapaHostAdapter,
   PlayerSaveState,
   WeatherMode,
 } from '../contracts/types';
+import {
+  createInitialVitalState,
+  DailyLifeActionRequest,
+  deriveLocomotionModifiers,
+  getFoodItem,
+  getGymActivity,
+  JapaPhase2HostPort,
+  LocalPredictivePhase2HostPort,
+  VitalState,
+} from '../../lib/japa/phase2';
 import { clampToBounds, makeBuildingAABB, resolveCircleVsAABBs } from '../sim/collision';
 import {
   computeEnvironmentAtmosphere,
@@ -84,6 +96,7 @@ export interface EngineCallbacks {
 export class JapaEngine {
   private container: HTMLElement;
   private hostAdapter: JapaHostAdapter;
+  private phase2HostPort: JapaPhase2HostPort;
   private callbacks: EngineCallbacks;
 
   private isSoftwareGl: boolean;
@@ -131,6 +144,13 @@ export class JapaEngine {
   private toastMessage: string | null = null;
   private toastTimer = 0;
 
+  // Phase 2 Daily Life, Health & Physical Development state
+  private vitalState: VitalState;
+  private activeDailyLifeMenu: DailyLifeMenuContext | null = null;
+  private vitalTickAccum = 0;
+  private phase2ActionSeq = 0;
+  private lastLocomotionKey = '';
+
   // Ara 3D Gen character, carried prop, expression & async generation tokens
   private playerCharacterPreset: string = DEFAULT_PLAYER_ARA_PRESET;
   private playerAvatarName: string = DEFAULT_PLAYER_ARA_PRESET;
@@ -173,6 +193,7 @@ export class JapaEngine {
     hostAdapter: JapaHostAdapter,
     callbacks: EngineCallbacks,
     initialCityId?: CityId,
+    phase2HostPort?: JapaPhase2HostPort,
   ) {
     this.container = container;
     this.hostAdapter = hostAdapter;
@@ -188,6 +209,19 @@ export class JapaEngine {
     this.playerExpression = saved?.playerExpression ?? 'neutral';
     this.playerAvatarName = resolveAraCharacterInput(this.playerCharacterPreset).displayName;
 
+    // Initialize Phase 2 vitals host port (swappable with TRC authoritative port)
+    const identity = hostAdapter.getAuthenticatedIdentity();
+    this.phase2HostPort =
+      phase2HostPort ??
+      new LocalPredictivePhase2HostPort(identity.playerCharacterId, this.activeCityId, this.timeOfDay);
+    this.vitalState = createInitialVitalState(
+      identity.playerCharacterId,
+      this.activeCityId,
+      this.timeOfDay,
+    );
+    const initialMods = deriveLocomotionModifiers(this.vitalState.vitals);
+    this.lastLocomotionKey = `${initialMods.walkMul.toFixed(2)}:${initialMods.sprintAllowed}:${initialMods.postureState}`;
+
     this.initRendererAndScene();
     this.initPlayerRig();
     this.initRainSystem();
@@ -196,9 +230,23 @@ export class JapaEngine {
     this.loadCity(this.activeCityId, saved && saved.cityId === this.activeCityId ? saved : null);
     this.attachEvents();
     this.emitHudSnapshot(true);
+    void this.initPhase2Vitals();
 
     this.lastTimestamp = performance.now();
     this.tick();
+  }
+
+  private async initPhase2Vitals(): Promise<void> {
+    try {
+      const loaded = await this.phase2HostPort.loadVitalState();
+      if (this.destroyed) return;
+      this.vitalState = loaded;
+      const mods = deriveLocomotionModifiers(loaded.vitals);
+      this.lastLocomotionKey = `${mods.walkMul.toFixed(2)}:${mods.sprintAllowed}:${mods.postureState}`;
+      this.emitHudSnapshot(true);
+    } catch {
+      // Keep initial predictive state if host port fails to hydrate
+    }
   }
 
   private initRendererAndScene(): void {
@@ -319,6 +367,7 @@ export class JapaEngine {
     // Exit any active vehicle or interior cleanly
     this.activeVehicle = null;
     this.nearbyInteractable = null;
+    this.activeDailyLifeMenu = null;
     this.unloadInterior();
 
     if (this.pedestrianManager) {
@@ -757,34 +806,68 @@ export class JapaEngine {
       this.playerHeading = target.facingAngle ?? 0;
       this.playerPose = 'sleep';
       this.audio.playInteractCue('furniture');
-      this.showToast('Resting in bed (Press E or move to wake up)');
-      this.hostAdapter.recordInteraction({
-        trcUserId: identity.trcUserId,
-        playerCharacterId: identity.playerCharacterId,
-        cityId: this.district.city.cityId,
-        districtId: this.district.city.districtId,
-        interactionId: target.interactionId,
-        interactionType: target.type,
-        note: 'Rested in residence bed',
-      });
-    } else if (target.type === 'shop_counter' || target.type === 'use_appliance') {
-      this.playerPose = 'use_press';
-      this.actionPoseTimer = 1.6;
-      this.audio.playInteractCue('furniture');
-      this.showToast(
-        target.type === 'shop_counter'
-          ? `${target.label}: Request logged to JAPA authority contract (no local wallet mutation)`
-          : 'Kitchenette appliance activated · Fresh tea brewing',
+      void this.executePhase2Action(
+        {
+          actionType: 'sleep',
+          interactionId: target.interactionId,
+        },
+        false,
+        'sleep',
+        'Slept in residence bed',
       );
-      this.hostAdapter.recordInteraction({
-        trcUserId: identity.trcUserId,
-        playerCharacterId: identity.playerCharacterId,
-        cityId: this.district.city.cityId,
-        districtId: this.district.city.districtId,
+    } else if (target.type === 'hygiene_shower') {
+      this.playerPose = 'use_press';
+      this.actionPoseTimer = 2.0;
+      this.audio.playInteractCue('furniture');
+      void this.executePhase2Action(
+        {
+          actionType: 'hygiene',
+          interactionId: target.interactionId,
+        },
+        false,
+        'hygiene_shower',
+        'Refreshed in residence walk-in shower',
+      );
+    } else if (target.type === 'shop_counter') {
+      this.activeDailyLifeMenu = {
+        venue: 'cafe_counter',
+        title: target.label,
+        subtitle: `${this.district.city.displayName} Café & Local Kitchen`,
         interactionId: target.interactionId,
-        interactionType: target.type,
-        note: `Interacted with ${target.label}`,
-      });
+      };
+      this.audio.playInteractCue('furniture');
+    } else if (target.type === 'use_appliance') {
+      this.activeDailyLifeMenu = {
+        venue: 'home_stove',
+        title: 'Kitchenette & Stove',
+        subtitle: 'Cook a warm meal or grab filtered water',
+        interactionId: target.interactionId,
+      };
+      this.audio.playInteractCue('furniture');
+    } else if (target.type === 'fridge_take') {
+      this.activeDailyLifeMenu = {
+        venue: 'home_fridge',
+        title: 'Residence Refrigerator',
+        subtitle: 'Quick chilled meals & hydration at home',
+        interactionId: target.interactionId,
+      };
+      this.audio.playInteractCue('furniture');
+    } else if (target.type === 'home_exercise') {
+      this.activeDailyLifeMenu = {
+        venue: 'home_mat',
+        title: 'Home Exercise Mat',
+        subtitle: 'Mobility, stretching & conditioning indoors',
+        interactionId: target.interactionId,
+      };
+      this.audio.playInteractCue('furniture');
+    } else if (target.type === 'gym_station' || target.type === 'park_circuit') {
+      this.activeDailyLifeMenu = {
+        venue: target.type,
+        title: target.label,
+        subtitle: `${this.district.city.districtName} · Physical Development`,
+        interactionId: target.interactionId,
+      };
+      this.audio.playInteractCue('furniture');
     } else if (target.type === 'greet_npc') {
       this.playerPose = 'handshake';
       this.actionPoseTimer = 2.0;
@@ -812,6 +895,185 @@ export class JapaEngine {
     }
 
     this.syncPlayerTransform();
+    this.emitHudSnapshot(true);
+  }
+
+  private async executePhase2Action(
+    partial: Omit<
+      DailyLifeActionRequest,
+      'idempotencyKey' | 'expectedRevision' | 'clientAtIso' | 'worldTimeOfDay' | 'cityId' | 'districtId'
+    >,
+    silent = false,
+    logInteractionType?: InteractionType,
+    logNote?: string,
+  ): Promise<void> {
+    if (!this.district || this.destroyed) return;
+    const districtCityId = this.district.city.cityId;
+    const districtId = this.district.city.districtId;
+
+    const buildRequest = (expectedRevision: number): DailyLifeActionRequest => ({
+      ...partial,
+      idempotencyKey: `p2_${Date.now()}_${++this.phase2ActionSeq}_${partial.actionType}`,
+      expectedRevision,
+      clientAtIso: new Date().toISOString(),
+      worldTimeOfDay: Number(this.timeOfDay.toFixed(2)),
+      cityId: districtCityId,
+      districtId,
+    });
+
+    try {
+      let res = await this.phase2HostPort.applyDailyLifeAction(buildRequest(this.vitalState.revision));
+      // Optimistic concurrency reconciliation on revision_conflict (retry once with fresh revision)
+      if (!res.ok && res.rejectCode === 'revision_conflict') {
+        this.vitalState = res.state;
+        res = await this.phase2HostPort.applyDailyLifeAction(buildRequest(this.vitalState.revision));
+      }
+      if (this.destroyed) return;
+
+      this.vitalState = res.state;
+      const mods = deriveLocomotionModifiers(this.vitalState.vitals);
+      const nextLocKey = `${mods.walkMul.toFixed(2)}:${mods.sprintAllowed}:${mods.postureState}`;
+      const locomotionChanged = nextLocKey !== this.lastLocomotionKey;
+      this.lastLocomotionKey = nextLocKey;
+
+      if (!silent) {
+        if (locomotionChanged && mods.reason) {
+          this.showToast(`${res.message} · ${mods.reason}`);
+        } else if (locomotionChanged && !mods.reason && res.ok) {
+          this.showToast(`${res.message} · Full stride & sprint restored.`);
+        } else {
+          this.showToast(res.message);
+        }
+      } else if (locomotionChanged && mods.reason) {
+        this.showToast(mods.reason);
+      }
+
+      if (res.ok && logInteractionType) {
+        const identity = this.hostAdapter.getAuthenticatedIdentity();
+        this.hostAdapter.recordInteraction({
+          trcUserId: identity.trcUserId,
+          playerCharacterId: identity.playerCharacterId,
+          cityId: districtCityId,
+          districtId,
+          interactionId: partial.interactionId ?? `japa:${districtCityId}:${partial.actionType}`,
+          interactionType: logInteractionType,
+          targetId: partial.itemId ?? partial.activityId,
+          note: logNote ?? res.message,
+        });
+      }
+
+      this.emitHudSnapshot(true);
+    } catch {
+      if (!silent) {
+        this.showToast('Daily life action could not be synced.');
+        this.emitHudSnapshot(true);
+      }
+    }
+  }
+
+  public closeDailyLifeMenu(): void {
+    if (!this.activeDailyLifeMenu) return;
+    this.activeDailyLifeMenu = null;
+    this.emitHudSnapshot(true);
+  }
+
+  public selectDailyLifeFood(itemId: string): void {
+    if (!this.district || this.screenState !== 'playing') return;
+    const item = getFoodItem(itemId);
+    if (!item) return;
+    const menu = this.activeDailyLifeMenu;
+    this.activeDailyLifeMenu = null;
+    this.playerPose = 'use_press';
+    this.actionPoseTimer = 1.6;
+    this.audio.playInteractCue('furniture');
+    const interactionType: InteractionType =
+      menu?.venue === 'home_fridge'
+        ? 'fridge_take'
+        : menu?.venue === 'home_stove'
+          ? 'use_appliance'
+          : 'shop_counter';
+    void this.executePhase2Action(
+      {
+        actionType: item.actionType,
+        itemId: item.itemId,
+        interactionId: menu?.interactionId,
+      },
+      false,
+      interactionType,
+      `Consumed ${item.name}`,
+    );
+    this.emitHudSnapshot(true);
+  }
+
+  public selectDailyLifeGym(activityId: string): void {
+    if (!this.district || this.screenState !== 'playing') return;
+    const act = getGymActivity(activityId);
+    if (!act) return;
+    const menu = this.activeDailyLifeMenu;
+    this.activeDailyLifeMenu = null;
+    this.playerPose = act.category === 'cardio' || act.category === 'sport' ? 'dance_groove' : 'use_press';
+    this.actionPoseTimer = 2.6;
+    this.audio.playInteractCue('furniture');
+    const interactionType: InteractionType =
+      menu?.venue === 'home_mat'
+        ? 'home_exercise'
+        : menu?.venue === 'park_circuit'
+          ? 'park_circuit'
+          : 'gym_station';
+    void this.executePhase2Action(
+      {
+        actionType: act.actionType,
+        activityId: act.activityId,
+        interactionId: menu?.interactionId,
+      },
+      false,
+      interactionType,
+      `Completed ${act.name}`,
+    );
+    this.emitHudSnapshot(true);
+  }
+
+  public triggerSofaRest(): void {
+    if (!this.district || this.screenState !== 'playing') return;
+    this.audio.playInteractCue('furniture');
+    const buildingId = this.activeInterior?.buildingId ?? 'home';
+    void this.executePhase2Action(
+      {
+        actionType: 'rest',
+        interactionId: `japa:${this.district.city.cityId}:${buildingId}:sofa_01:sit`,
+      },
+      false,
+      'sit',
+      'Rested briefly on sofa',
+    );
+  }
+
+  public quickGoToFitnessStation(): void {
+    if (!this.district || this.screenState !== 'playing') return;
+    if (this.activeVehicle) this.exitCurrentVehicle();
+    if (this.activeInterior) this.exitActiveBuilding();
+
+    const station = this.district.staticInteractables.find(
+      (pt) => pt.type === 'gym_station' || pt.type === 'park_circuit',
+    );
+    if (!station) return;
+
+    this.playerX = -9.45;
+    this.playerZ = -6.4;
+    this.playerY = this.getOutdoorGroundY(this.playerX);
+    this.playerHeading = -Math.PI / 2;
+    this.playerPose = 'idle';
+    this.camYawOffset = 0.28;
+    this.syncPlayerTransform();
+    this.snapCameraImmediate();
+    this.nearbyInteractable = station;
+    this.activeDailyLifeMenu = {
+      venue: station.type === 'park_circuit' ? 'park_circuit' : 'gym_station',
+      title: station.label,
+      subtitle: `${this.district.city.districtName} · Physical Development`,
+      interactionId: station.interactionId,
+    };
+    this.audio.playInteractCue('furniture');
     this.emitHudSnapshot(true);
   }
 
@@ -846,6 +1108,7 @@ export class JapaEngine {
 
     this.unloadInterior();
     this.nearbyInteractable = null;
+    this.activeDailyLifeMenu = null;
     this.district.group.visible = false;
     this.rainLines.visible = false;
 
@@ -884,6 +1147,7 @@ export class JapaEngine {
     const bCfg = this.district.city.buildings.find((b) => b.buildingId === this.activeInterior?.buildingId);
     this.unloadInterior();
     this.nearbyInteractable = null;
+    this.activeDailyLifeMenu = null;
     this.district.group.visible = true;
 
     if (bCfg) {
@@ -1089,6 +1353,10 @@ export class JapaEngine {
 
     if (code === 'Escape' || code === 'KeyP') {
       e.preventDefault();
+      if (code === 'Escape' && this.activeDailyLifeMenu) {
+        this.closeDailyLifeMenu();
+        return;
+      }
       this.setScreenState(this.screenState === 'playing' ? 'paused' : 'playing');
       return;
     }
@@ -1410,7 +1678,9 @@ export class JapaEngine {
             this.playerSpeed = 0;
             this.playerPose = 'idle';
           } else {
-            const targetSpeed = sprintHeld && !this.activeInterior ? 6.2 : 3.2;
+            const locMods = deriveLocomotionModifiers(this.vitalState.vitals);
+            const canSprint = sprintHeld && !this.activeInterior && locMods.sprintAllowed;
+            const targetSpeed = (canSprint ? 6.2 : 3.2) * locMods.walkMul;
             const moveAngle = camBasis + Math.atan2(turnInput * 0.65, forwardInput);
             if (forwardInput !== 0) {
               // Smoothly rotate character toward direction of travel
@@ -1496,6 +1766,13 @@ export class JapaEngine {
       if (this.weather === 'rain') {
         this.updateRain(dt);
       }
+    }
+
+    // Periodic wall-clock vital decay tick (every 30s)
+    this.vitalTickAccum += dt;
+    if (this.vitalTickAccum >= 30) {
+      this.vitalTickAccum = 0;
+      void this.executePhase2Action({ actionType: 'tick' }, true);
     }
   }
 
@@ -1625,6 +1902,8 @@ export class JapaEngine {
     const araVehiclesLoaded = this.district.vehicles.reduce((acc, v) => acc + (v.rig.hasAraModel ? 1 : 0), 0);
     const araVehiclesTotal = this.district.vehicles.length;
 
+    const locMods = deriveLocomotionModifiers(this.vitalState.vitals);
+
     this.callbacks.onHudUpdate({
       screenState: this.screenState,
       cityId: this.district.city.cityId,
@@ -1661,6 +1940,18 @@ export class JapaEngine {
       worldModelsLoaded: this.worldModelsLoaded,
       worldModelsTotal: this.worldModelsTotal,
       activePedestrianCount: this.pedestrianManager?.activeCount ?? 0,
+      vitals: {
+        vitals: { ...this.vitalState.vitals },
+        vitalRevision: this.vitalState.revision,
+        fitnessProgress: this.vitalState.fitnessProgress,
+        locomotionWalkMul: locMods.walkMul,
+        sprintAllowed: locMods.sprintAllowed,
+        postureState: locMods.postureState,
+        locomotionReason: locMods.reason,
+        activeEffects: this.vitalState.activeEffects,
+        authorityMode: this.phase2HostPort.authorityMode,
+      },
+      activeDailyLifeMenu: this.activeDailyLifeMenu,
       toastMessage: this.toastMessage,
       isSoftwareGl: this.isSoftwareGl,
       fpsEstimate: this.fpsEstimate,

@@ -1,3 +1,5 @@
+import type { Phase2HudVitalsSlice } from '../../lib/japa/phase2/types';
+
 export type GameScreenState = 'title' | 'playing' | 'paused';
 
 export type CityId = 'lagos' | 'london' | 'atlanta' | 'tokyo';
@@ -205,9 +207,29 @@ export type InteractionType =
   | 'sit'
   | 'sleep'
   | 'use_appliance'
+  | 'fridge_take'
+  | 'hygiene_shower'
+  | 'home_exercise'
+  | 'gym_station'
+  | 'park_circuit'
   | 'shop_counter'
   | 'office_desk'
   | 'greet_npc';
+
+export type DailyLifeMenuVenue =
+  | 'cafe_counter'
+  | 'home_stove'
+  | 'home_fridge'
+  | 'home_mat'
+  | 'gym_station'
+  | 'park_circuit';
+
+export interface DailyLifeMenuContext {
+  venue: DailyLifeMenuVenue;
+  title: string;
+  subtitle: string;
+  interactionId: string;
+}
 
 export interface InteractablePoint {
   interactionId: string;
@@ -316,6 +338,8 @@ export interface EngineHudSnapshot {
   activePedestrianCount: number;
   worldModelsLoaded: number;
   worldModelsTotal: number;
+  vitals: Phase2HudVitalsSlice;
+  activeDailyLifeMenu: DailyLifeMenuContext | null;
   toastMessage: string | null;
   isSoftwareGl: boolean;
   fpsEstimate: number;

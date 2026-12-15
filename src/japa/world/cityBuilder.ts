@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PHASE2_INTERACTION_IDS } from '../../lib/japa/phase2/hostAdapter';
 import {
   AABB2D,
   AraVehicleSpec,
@@ -784,6 +785,128 @@ export function buildCityDistrict(
       [0.9, 0.9],
     );
   }
+
+  // 6c. Phase 2 City-Specific Outdoor Fitness & Park Circuit Station (x = -11.6, z = -6.4, clear of pedestrian lane)
+  const fitnessGroup = new THREE.Group();
+  fitnessGroup.position.set(-11.6, 0.14, -6.4);
+  const gymSteelMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.35, metalness: 0.78 });
+  const gymPadMat = new THREE.MeshStandardMaterial({
+    color: city.cityId === 'atlanta' ? 0x8e4a38 : city.cityId === 'london' ? 0x6b5842 : 0x2b3632,
+    roughness: 0.88,
+  });
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.04, 3.1), gymPadMat);
+  pad.position.y = 0.02;
+  pad.receiveShadow = true;
+  fitnessGroup.add(pad);
+
+  // Architectural pocket-park courtyard wall & greenery hedge framing the outdoor station
+  const wallColor = city.cityId === 'london' ? 0x6f4b3e : city.cityId === 'atlanta' ? 0x7c5a4a : 0xd4c3a3;
+  const courtWallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.88 });
+  const courtWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.85, 5.4), courtWallMat);
+  courtWall.position.set(-1.28, 1.425, 0);
+  courtWall.receiveShadow = true;
+  const courtCoping = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 5.5), curbMat);
+  courtCoping.position.set(-1.28, 2.88, 0);
+  const hedge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.65, 5.1), foliageMat);
+  hedge.position.set(-1.02, 0.34, 0);
+  fitnessGroup.add(courtWall, courtCoping, hedge);
+  colliders.push(makeBuildingAABB('fitness_court_wall', -12.88, -6.4, 0.45, 5.5));
+
+  if (city.cityId === 'atlanta') {
+    // Atlanta Peachtree Park Basketball Half-Court Stanchion & Hoop
+    const courtLine = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 2.75), whiteLineMat);
+    courtLine.rotation.x = -Math.PI / 2;
+    courtLine.position.y = 0.045;
+    const innerCourt = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 2.55), gymPadMat);
+    innerCourt.rotation.x = -Math.PI / 2;
+    innerCourt.position.y = 0.048;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 3.3, 10), gymSteelMat);
+    pole.position.set(-0.75, 1.65, 0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.09, 0.09), gymSteelMat);
+    arm.position.set(-0.45, 3.15, 0);
+    const backboard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.95, 1.45),
+      new THREE.MeshStandardMaterial({ color: 0xe6edf2, roughness: 0.18, metalness: 0.1 }),
+    );
+    backboard.position.set(-0.14, 3.15, 0);
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.022, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xd94b27, roughness: 0.35, metalness: 0.6 }),
+    );
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(0.14, 2.88, 0);
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 12, 12),
+      new THREE.MeshStandardMaterial({ color: 0xc95b24, roughness: 0.72 }),
+    );
+    ball.position.set(0.35, 0.18, 0.72);
+    fitnessGroup.add(courtLine, innerCourt, pole, arm, backboard, rim, ball);
+    colliders.push(makeBuildingAABB('park_circuit_pole', -12.35, -6.4, 0.55, 0.55));
+    staticInteractables.push({
+      interactionId: PHASE2_INTERACTION_IDS.parkCircuit(city.cityId, city.districtId),
+      type: 'park_circuit',
+      label: 'Peachtree Park Basketball Circuit',
+      actionVerb: 'Play & Train',
+      position: { x: -10.3, y: 0, z: -6.4 },
+      radius: 2.35,
+      facingAngle: -Math.PI / 2,
+    });
+  } else if (city.cityId === 'london') {
+    // London Redchurch Courtyard Fitness & Yoga Deck
+    const matMat = new THREE.MeshStandardMaterial({ color: 0x3b6359, roughness: 0.85 });
+    const yogaMatA = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.025, 1.85), matMat);
+    yogaMatA.position.set(0.25, 0.055, -0.35);
+    const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.35, 8), gymSteelMat);
+    postL.position.set(-0.68, 1.18, -0.95);
+    const postR = postL.clone();
+    postR.position.z = 0.95;
+    const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.95, 8), gymSteelMat);
+    topBar.rotation.x = Math.PI / 2;
+    topBar.position.set(-0.68, 2.32, 0);
+    const kb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), gymSteelMat);
+    kb.position.set(0.25, 0.17, 1.02);
+    fitnessGroup.add(yogaMatA, postL, postR, topBar, kb);
+    colliders.push(makeBuildingAABB('gym_station_frame', -12.28, -6.4, 0.55, 2.1));
+    staticInteractables.push({
+      interactionId: PHASE2_INTERACTION_IDS.gymStation(city.cityId, city.districtId),
+      type: 'gym_station',
+      label: 'Redchurch Fitness & Yoga Deck',
+      actionVerb: 'Train',
+      position: { x: -10.3, y: 0, z: -6.4 },
+      radius: 2.35,
+      facingAngle: -Math.PI / 2,
+    });
+  } else {
+    // Lagos Victoria Island Heavy-Bag Boxing & Calisthenics Frame
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0x8f2820, roughness: 0.52, metalness: 0.08 });
+    const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 2.55, 8), gymSteelMat);
+    postL.position.set(-0.65, 1.28, -1.0);
+    const postR = postL.clone();
+    postR.position.z = 1.0;
+    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 2.1), gymSteelMat);
+    crossBeam.position.set(-0.65, 2.52, 0);
+    const bagArm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.08), gymSteelMat);
+    bagArm.position.set(-0.28, 2.5, 0);
+    const bagChain = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.35, 6), gymSteelMat);
+    bagChain.position.set(0.05, 2.32, 0);
+    const heavyBag = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.12, 12), bagMat);
+    heavyBag.position.set(0.05, 1.58, 0);
+    heavyBag.castShadow = true;
+    const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 1.15), gymSteelMat);
+    benchSeat.position.set(0.32, 0.45, -0.85);
+    fitnessGroup.add(postL, postR, crossBeam, bagArm, bagChain, heavyBag, benchSeat);
+    colliders.push(makeBuildingAABB('gym_station_frame', -12.25, -6.4, 0.65, 2.15));
+    staticInteractables.push({
+      interactionId: PHASE2_INTERACTION_IDS.gymStation(city.cityId, city.districtId),
+      type: 'gym_station',
+      label: 'VI Boxing & Fitness Station',
+      actionVerb: 'Train',
+      position: { x: -10.3, y: 0, z: -6.4 },
+      radius: 2.35,
+      facingAngle: -Math.PI / 2,
+    });
+  }
+  group.add(fitnessGroup);
 
   // 7. Drivable Vehicles
   const vehicles: ActiveVehicleInstance[] = city.vehicles.map((vc, idx) => {
