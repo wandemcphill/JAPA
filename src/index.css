@@ -33,3 +33,17 @@
 .hud-text-shadow {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72), 0 0 1px rgba(0, 0, 0, 0.85);
 }
+
+[data-high-contrast="true"] button,
+[data-high-contrast="true"] [role="dialog"] > div {
+  border-color: rgba(245, 232, 198, 0.52) !important;
+}
+
+[data-font-scale="large"] {
+  font-size: 112%;
+}
+
+[data-reduced-motion="true"] * {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}

@@ -2,9 +2,9 @@
 
 **Game:** JAPA — The Living Human World  
 **Host Platform:** The Remnant Clan (TRC)  
-**Module Entry Point:** `src/japa/JapaWorldModule.tsx` (`<JapaWorldModule hostAdapter={...} phase2HostPort={...} phase3HostPort={...} phase4HostPort={...} phase5HostPort={...} phase6HostPort={...} />`)  
-**Module Version:** `0.9.0-phase4-6-social-favor` (Phases 0–6 complete: living multi-city districts, daily vitals, identity/careers, relationships/emotions/boundaries, in-world phone/discovery/presence, shared events & soft Favor ledger)  
-**Active Milestone:** **Phases 0–6 Complete — Ready for Grok/Cursor TRC Integration (Stopped before Phase 7)**  
+**Module Entry Point:** `src/japa/JapaWorldModule.tsx` (`<JapaWorldModule hostAdapter={...} phase2HostPort={...} phase3HostPort={...} phase4HostPort={...} phase5HostPort={...} phase6HostPort={...} phase7HostPort={...} phase8HostPort={...} phase9HostPort={...} />`)  
+**Module Version:** `1.0.0-phase9-complete` (Phases 0–9 complete: living multi-city districts, daily vitals, identity/careers, relationships/emotions/boundaries, in-world phone/discovery/presence, shared events & soft Favor ledger, property/ventures/migration/remittances, civic/safety/ageing/legacy, and settings/telemetry/notices/world-directory/launch-readiness)  
+**Active Milestone:** **Phases 0–9 Complete — Ready for Grok/Cursor TRC Authoritative Mount**  
 **Last Updated:** 2026-12-15
 
 ---
@@ -20,9 +20,9 @@
 | **Phase 4** | Relationships, family & emotional life | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase4.relationships.v1` (`src/lib/japa/phase4/`): 6 emotions (`connection`, `trust`, `mood`, `stress`, `belonging`, `confidence`), adult-only (`>= 18`) bond list with distinct affinity/trust/compatibility/satisfaction, consent & boundary editor, durable rejection agency, block/report controls, 3D social venue hangouts (Café, Plaza, Residence Lounge), and reverse-chronological memory timeline. |
 | **Phase 5** | Phone, social discovery & multiplayer districts | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase5.social.v1` (`src/lib/japa/phase5/`): In-world JAPA Phone (`JapaPhonePanel`) with virtual handle/code only (never real phone numbers), Contacts, Messages/Voice Notes, adult-only (`>= 18`) Discover, Meetups/Invitations, revocable time-limited Location Sharing, Presence status, mute/block/report, and 3D District Plaza Social Board & Presence Lobby Node (`local_predictive` clearly labeled until TRC realtime ships). |
 | **Phase 6** | Shared social life & soft Favor ledger | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase6.shared.v1` (`src/lib/japa/phase6/`): Host & attend async-friendly district Shared Events, city-specific Soft Gifts, and immutable **Favor** Ledger (`SharedSocialPanel` + compact HUD counter strictly labeled **Favor** — zero Coin, wallet, raffle, salary, tuition, or shop prices). |
-| **Phase 7** | Business, wealth, property, travel & migration | **NOT STARTED** | Stopped intentionally per handoff boundary. Waiting on Grok's housing, business, remittance, and jurisdiction-rule contracts. |
-| **Phase 8** | Betrayal, intrigue, crime, safety & permanent consequences | **NOT STARTED** | Waiting on Grok's canonical event/legal/death contracts. |
-| **Phase 9** | Global society, advanced World Characters & legacy | **NOT STARTED** | Waiting on owner-approved roster expansion and offline fidelity contracts. |
+| **Phase 7** | Property, ventures, migration & diaspora remittances | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase7.ventures.v1` (`src/lib/japa/phase7/`): city Property Board (lease/acquire/maintain), Venture Counter (launch/cycles/staff), Travel & Migration Terminal (data-driven jurisdiction tracks + cross-city relocation), Diaspora Remittances & immutable soft Venture Ledger (`Venture Equity` + `Support Units`), cross-phase `context: { careerStanding, credentialIds, favorBalance }`, and 3D east-promenade Venture & Travel Terminal. Zero TRC Coin/wallet/salary/tuition. |
+| **Phase 8** | Civic standing, safety, ageing & canonical legacy | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase8.consequences.v1` (`src/lib/japa/phase8/`): Civic Desk, non-graphic Hearing Room (zero money fines), Community Service Board, lawful Safety & Preparedness Kiosk, adult Life-Stage progression + HUD slice, Estate & Legacy Desk, explicit confirmation modal setting `confirmPermanent: true` for Permanent Retirement & Canonical Legacy Archive (irreversible across reload), and 3D west-promenade Civic & Legacy Pavilion. |
+| **Phase 9** | Settings, opt-in telemetry, notices, directory & readiness | **PASS (Ready for TRC Port Swap)** | Implements `japa.phase9.production.v1` (`src/lib/japa/phase9/`): live Audio volume/mute, Graphics Quality tier (`low/medium/high`), Accessibility (Reduced Motion, High-Contrast HUD, Large Font), Content Comfort filters, strictly opt-in Telemetry Consent prompt (**default OFF**), District Notice Board, multi-city World-Character Directory (Follow/Meet/Offline Trajectories), validated Feedback Kiosk, Launch-Readiness view, and 3D Notice & Feedback Kiosk. |
 
 ---
 
@@ -37,6 +37,9 @@
   - `phase4HostPort?: JapaPhase4HostPort` (`src/lib/japa/phase4/hostAdapter.ts`, schema `japa.phase4.relationships.v1`)
   - `phase5HostPort?: JapaPhase5HostPort` (`src/lib/japa/phase5/hostAdapter.ts`, schema `japa.phase5.social.v1`)
   - `phase6HostPort?: JapaPhase6HostPort` (`src/lib/japa/phase6/hostAdapter.ts`, schema `japa.phase6.shared.v1`)
+  - `phase7HostPort?: JapaPhase7HostPort` (`src/lib/japa/phase7/hostAdapter.ts`, schema `japa.phase7.ventures.v1`)
+  - `phase8HostPort?: JapaPhase8HostPort` (`src/lib/japa/phase8/hostAdapter.ts`, schema `japa.phase8.consequences.v1`)
+  - `phase9HostPort?: JapaPhase9HostPort` (`src/lib/japa/phase9/hostAdapter.ts`, schema `japa.phase9.production.v1`)
 - **Current Fallbacks:**
   - `LocalDevHostAdapter` (`localStorage`: `japa_trc_dev_save_v1`, `japa_trc_dev_events_v1`).
   - `LocalPredictivePhase2HostPort` (`localStorage`: `japa_trc_dev_phase2_vitals_v1`).
@@ -44,8 +47,11 @@
   - `LocalPredictivePhase4HostPort` (`localStorage`: `japa_trc_dev_phase4_relationships_v1`).
   - `LocalPredictivePhase5HostPort` (`localStorage`: `japa_trc_dev_phase5_social_v1`).
   - `LocalPredictivePhase6HostPort` (`localStorage`: `japa_trc_dev_phase6_shared_v1`).
-- **What Grok Replaces:** Pass TRC-backed implementations of `JapaHostAdapter` and `phase2HostPort`..`phase6HostPort` (`/api/japa/vitals`, `/api/japa/identity`, `/api/japa/relationships`, `/api/japa/social`, `/api/japa/shared`) with `authorityMode: 'trc_authoritative'`.
-- **Economy & Auth Isolation:** Strictly isolated. Zero TRC Coin, TRC wallet, salary, tuition, prices, raffle, payment rail, real telephone numbers, or standalone login/signup systems exist in this module. Soft reciprocity in Phase 6 is strictly labeled **Favor**.
+  - `LocalPredictivePhase7HostPort` (`localStorage`: `japa_trc_dev_phase7_ventures_v1`).
+  - `LocalPredictivePhase8HostPort` (`localStorage`: `japa_trc_dev_phase8_consequences_v1`).
+  - `LocalPredictivePhase9HostPort` (`localStorage`: `japa_trc_dev_phase9_production_v1`).
+- **What Grok Replaces:** Pass TRC-backed implementations of `JapaHostAdapter` and `phase2HostPort`..`phase9HostPort` mirroring into `saveBlob` (`phase7Ventures`, `phase8Consequences`, `phase9Production`) with `authorityMode: 'trc_authoritative'`. On Phase 7 requests, Studio passes `context: { careerStanding, credentialIds, favorBalance }`; TRC re-derives these server-side.
+- **Economy, Safety & Privacy Isolation:** Strictly isolated. Zero TRC Coin, TRC wallet, salary, tuition, prices, money fines, raffle, payment rail, real telephone numbers, weapon guidance, or standalone login/signup systems exist in this module. Soft ledgers strictly use `Favor`, `Venture Equity`, and `Support Units`. Telemetry consent defaults strictly to **OFF**.
 
 ### Runtime & Technical Compatibility Manifest
 - **Framework:** React 19 + TypeScript + Vite 8 (`vite.config.ts`) + Tailwind CSS 4
@@ -83,12 +89,15 @@
 - `B`: Open Relationships, Emotions & Boundaries Hub (`RelationshipsPanel`)
 - `K`: Open In-World JAPA Phone (`JapaPhonePanel`)
 - `G`: Open Shared Events, Soft Gifts & Favor Ledger (`SharedSocialPanel`)
+- `U`: Open Property, Ventures & Migration Terminal (`VenturesPanel`)
+- `I`: Open Civic Standing, Safety & Legacy Desk (`ConsequencesPanel`)
+- `O`: Open Settings, Notices, World Directory & Launch Readiness (`ProductionPanel`)
 - `C`: Open Character panel (18 Ara 3D presets, custom `ara3dgen.com` URL/seed, 11 carried props, 7 facial expressions, 9 street emotes)
 - `L`: Open Environment panel (Dawn / Midday / Golden Hour / Midnight presets, continuous time-of-day slider, Rain toggle, Atmospheric Fog toggle)
 - `T`: Open Cities travel modal
 - `H`: Toggle bottom quick-control dock
 - `M`: Mute/unmute procedural Web Audio
-- `Esc` / `P`: Close active Phase 2–6 panel (if open), or toggle Pause menu
+- `Esc` / `P`: Close active Phase 2–9 panel (if open), or toggle Pause menu
 
 ### Interaction Identifiers & Implementation Status
 
@@ -109,6 +118,9 @@
 | `japa:{cityId}:{districtId}:plaza_board:open` / `:lobby_node:checkin` | **FUNCTIONAL (Phase 5 Plaza Board & Lobby)** | 3D District Plaza Social Board & Presence Lobby Node on the west promenade; opens Phone Discover or checks into the local predictive lobby node. |
 | `japa:{cityId}:{venueId}:social_venue:hangout` | **FUNCTIONAL (Phase 4 Social Venues)** | Social meetup anchors at Café Social Table, Plaza Promenade, and Residence Sitting Lounge; opens Social Venues tab for adult bond hangouts & memories. |
 | `japa:{cityId}:{characterId}:greet` | **FUNCTIONAL (Phase 4 Memory Log)** | Triggers handshake/wave animations and logs Phase 4 greeting memory for adult bonds. |
+| `japa:{cityId}:{districtId}:ventures:property_board` / `:venture_counter` / `:travel_terminal` | **FUNCTIONAL (Phase 7 Terminal)** | 3D east-promenade Venture & Travel Terminal; opens Property Board, Venture Counter, Migration Permits & Diaspora Remittances with live Phase 3/6 cross-phase context. |
+| `japa:{cityId}:{districtId}:consequences:civic_desk` / `:safety_kiosk` / `:legacy_desk` | **FUNCTIONAL (Phase 8 Pavilion)** | 3D west-promenade Civic & Legacy Pavilion; opens Civic Desk, Hearing Room, Service Board, Safety Kiosk & Legacy Desk (`confirmPermanent: true` modal). |
+| `japa:{cityId}:{districtId}:production:notice_board` / `:feedback_kiosk` | **FUNCTIONAL (Phase 9 Kiosk)** | 3D east-promenade Notice & Feedback Kiosk; opens District Notices, World-Character Directory, Feedback Kiosk & Launch Readiness. |
 | `japa:travel:{fromCity}_to_{toCity}` | **LOCAL-ONLY (Adapter Ready)** | Unloads old district cleanly, loads destination city, persists via `JapaHostAdapter`. |
 
 ---
@@ -164,7 +176,13 @@
   - `types.ts`, `catalogues.ts`, `applyAction.ts`, `hostAdapter.ts`, `phase5.test.ts`
 - `src/lib/japa/phase6/` (Drop-in TRC Phase 6 shared events, soft gifts & Favor ledger — schema `japa.phase6.shared.v1`)
   - `types.ts`, `catalogues.ts`, `applyAction.ts`, `hostAdapter.ts`, `phase6.test.ts`
-- `src/japa/ui/` — Minimalist HUD overlay, `VitalsHud`, `DailyLifeMenuModal`, `IdentityCareerPanel`, `RelationshipsPanel`, `JapaPhonePanel`, `SharedSocialPanel`, Title screen, Character panel, Environment panel, Cities travel & Pause modals
+- `src/lib/japa/phase7/` (Drop-in TRC Phase 7 property, ventures, migration & diaspora remittances — schema `japa.phase7.ventures.v1`)
+  - `types.ts`, `catalogues.ts`, `applyAction.ts`, `hostAdapter.ts`, `index.ts`, `phase7.test.ts`
+- `src/lib/japa/phase8/` (Drop-in TRC Phase 8 civic standing, non-graphic hearings, safety, ageing & canonical legacy — schema `japa.phase8.consequences.v1`)
+  - `types.ts`, `catalogues.ts`, `applyAction.ts`, `hostAdapter.ts`, `index.ts`, `phase8.test.ts`
+- `src/lib/japa/phase9/` (Drop-in TRC Phase 9 settings, opt-in telemetry, notices, world directory, feedback & launch readiness — schema `japa.phase9.production.v1`)
+  - `types.ts`, `catalogues.ts`, `applyAction.ts`, `hostAdapter.ts`, `index.ts`, `phase9.test.ts`
+- `src/japa/ui/` — Minimalist HUD overlay, `VitalsHud`, `DailyLifeMenuModal`, `IdentityCareerPanel`, `RelationshipsPanel`, `JapaPhonePanel`, `SharedSocialPanel`, `VenturesPanel`, `ConsequencesPanel`, `ProductionPanel`, Title screen, Character panel, Environment panel, Cities travel & Pause modals
 
 ---
 
@@ -179,20 +197,20 @@ npm run lint
 # 2. Production bundle build
 npm run build
 
-# 3. Full pure simulation, crowd AI, GLB integrity, and Phases 2–6 contract test suites (40 tests)
-npx tsx --test src/japa/sim/simulation.test.ts src/japa/sim/pedestrianCrowd.test.ts src/japa/sim/assetModelLoader.test.ts src/lib/japa/phase2/phase2.test.ts src/lib/japa/phase3/phase3.test.ts src/lib/japa/phase4/phase4.test.ts src/lib/japa/phase5/phase5.test.ts src/lib/japa/phase6/phase6.test.ts
+# 3. Full pure simulation, crowd AI, GLB integrity, and Phases 2–9 contract test suites (47 tests)
+npx tsx --test src/japa/sim/simulation.test.ts src/japa/sim/pedestrianCrowd.test.ts src/japa/sim/assetModelLoader.test.ts src/lib/japa/phase2/phase2.test.ts src/lib/japa/phase3/phase3.test.ts src/lib/japa/phase4/phase4.test.ts src/lib/japa/phase5/phase5.test.ts src/lib/japa/phase6/phase6.test.ts src/lib/japa/phase7/phase7.test.ts src/lib/japa/phase8/phase8.test.ts src/lib/japa/phase9/phase9.test.ts
 ```
 
 **Latest Verified Results:**
 - `npm run lint` (`tsc --noEmit`): **PASS** (0 errors)
 - `npm run build` (`vite build`): **PASS**
-- Unit & asset tests: **40 / 40 PASS** (Phase 1 simulation/crowd/GLB, Phase 2 vitals, Phase 3 identity/careers, Phase 4 relationships/emotions/boundaries, Phase 5 phone/discovery/presence, Phase 6 shared events/soft gifts/Favor ledger)
+- Unit & asset tests: **47 / 47 PASS** (Phase 1 simulation/crowd/GLB + Phases 2–9 contract suites)
 
 ---
 
-## 8. Known Limitations & Open Dependencies for Grok Before Phase 7
+## 8. TRC Mount Handoff Checklist for Grok
 
-1. **Mint 3D GLB Optimization (Recommended before Mobile Launch):** `public/models/mint/` totals ~33 MB across 17 uncompressed `.glb` files (1.2–3.7 MB each). Grok's asset pipeline can run Draco/meshopt + KTX2/WebP texture compression to cut bundle size by ~70–80% for mobile TRC clients without changing any code paths or asset IDs.
-2. **Authoritative Backend Port Swaps (Phases 2–6):** Currently backed by local predictive host ports (`LocalPredictivePhase2HostPort` through `LocalPredictivePhase6HostPort`). Swap in TRC's authoritative endpoints (`/api/japa/vitals`, `/api/japa/identity`, `/api/japa/relationships`, `/api/japa/social`, `/api/japa/shared`) via `<JapaWorldModule ... />` props.
-3. **TRC Realtime Lobby Presence:** Phase 5 district lobby presence is clearly labeled `Local Predictive Lobby` until TRC realtime transport ships.
-4. **Phase 7 Contracts Needed from Grok:** Stopped intentionally after Phase 6. Waiting on owner-approved business, property, currency, remittance, and cross-border jurisdiction rules before starting Phase 7.
+1. **Pull & Remap Imports:** Keep relative `../lib/japa/phase{2..9}` imports; TRC remaps on mount and converts `node:test` suites to `vitest`.
+2. **Authoritative Host Ports (Phases 2–9):** Replace `LocalPredictivePhase2HostPort`..`LocalPredictivePhase9HostPort` with `TrcPhase2HostPort`..`TrcPhase9HostPort` mirroring into `saveBlob` (`phase7Ventures`, `phase8Consequences`, `phase9Production`) and re-deriving Phase 7 cross-phase context (`careerStanding`, `credentialIds`, `favorBalance`) server-side.
+3. **Mint 3D GLB Optimization (Recommended before Mobile Launch):** `public/models/mint/` totals ~33 MB across 17 uncompressed `.glb` files. Run Draco/meshopt + KTX2/WebP compression in TRC's asset pipeline without changing any paths or asset IDs.
+4. **Telemetry & Privacy:** Telemetry defaults strictly to OFF (`consented: false`) until explicitly toggled by the user inside `ProductionPanel`.
