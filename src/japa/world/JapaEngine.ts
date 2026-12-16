@@ -805,6 +805,7 @@ export class JapaEngine {
       this.timeOfDay,
       this.weather,
       this.textures.contactShadowMap,
+      this.isSoftwareGl,
     );
     this.district.group.add(this.trafficManager.group);
 

@@ -1,6 +1,10 @@
 import * as THREE from 'three';
-import { AABB2D, CityId, VehicleSpawnConfig, WeatherMode } from '../contracts/types';
+import { AABB2D, AraVehicleSpec, CityId, VehicleSpawnConfig, WeatherMode } from '../contracts/types';
 import { CrowdVehicleObstacle } from '../sim/pedestrianCrowd';
+import {
+  resolveTrafficAraVehicleSpec,
+  resolveVehicleHandlingProfileId,
+} from '../sim/trafficAraSpecs';
 import {
   CrossingPedestrianRef,
   getTrafficVehicleAABBs,
@@ -11,7 +15,8 @@ import {
   TrafficSignalPhase,
   TrafficVehicleAgent,
 } from '../sim/trafficCirculation';
-import { createVehicleRig, VehicleVisualRig } from './vehicles';
+import { loadAraVehicleProp } from './araVehicleBridge';
+import { attachAraVehicleToRig, createVehicleRig, VehicleVisualRig } from './vehicles';
 
 interface VisualTrafficVehicle {
   agent: TrafficVehicleAgent;
@@ -30,11 +35,17 @@ export interface TrafficManagerUpdateInput {
   dt: number;
 }
 
-function disposeObject3DSubtree(root: THREE.Object3D): void {
+/**
+ * Disposes procedural meshes inside a traffic visual subtree while strictly
+ * skipping cached Ara / GLB meshes tagged with `userData.sharedAssetMesh = true`.
+ */
+export function disposeTrafficSubtree(root: THREE.Object3D): void {
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.geometry?.dispose();
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    if (obj.userData?.sharedAssetMesh) return;
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
         if (m && typeof m.dispose === 'function') {
           m.dispose();
@@ -47,11 +58,15 @@ function disposeObject3DSubtree(root: THREE.Object3D): void {
 /**
  * Manages 3D circulating ambient city traffic and synchronized north-intersection
  * signal lens indicators for Lagos, London, and Atlanta districts.
+ *
+ * Vehicles mount immediately with procedural fallback rigs for zero-latency
+ * appearance and seamlessly upgrade to cached, cloned Ara 3D vehicle models.
  */
 export class TrafficCirculationManager {
   public readonly group = new THREE.Group();
   private readonly cityId: CityId;
   private readonly contactShadowMap: THREE.Texture;
+  private readonly isSoftwareGl: boolean;
   private readonly state: TrafficCirculationState;
   private readonly visuals = new Map<string, VisualTrafficVehicle>();
   private readonly nsSignalMats: {
@@ -72,9 +87,11 @@ export class TrafficCirculationManager {
     timeOfDay: number,
     weather: WeatherMode,
     contactShadowMap: THREE.Texture,
+    isSoftwareGl = false,
   ) {
     this.cityId = cityId;
     this.contactShadowMap = contactShadowMap;
+    this.isSoftwareGl = isSoftwareGl;
     this.group.name = `traffic:${cityId}`;
 
     this.nsSignalMats = {
@@ -100,6 +117,14 @@ export class TrafficCirculationManager {
 
   public get activeCount(): number {
     return this.state.vehicles.length;
+  }
+
+  public get hydratedAraCount(): number {
+    let count = 0;
+    for (const entry of this.visuals.values()) {
+      if (entry.rig.hasAraModel) count++;
+    }
+    return count;
   }
 
   public get signalPhase(): TrafficSignalPhase {
@@ -189,34 +214,65 @@ export class TrafficCirculationManager {
   }
 
   private mountVehicleVisual(agent: TrafficVehicleAgent): void {
+    const araVehicle = resolveTrafficAraVehicleSpec(agent);
     const spawnConfig: VehicleSpawnConfig = {
       vehicleId: agent.id,
       assetId: agent.assetId,
-      profileId: 'city_sedan',
+      profileId: resolveVehicleHandlingProfileId(agent.assetId),
       displayName: agent.displayName,
       colorHex: agent.colorHex,
       accentHex: agent.accentHex,
       position: { x: agent.x, y: 0, z: agent.z },
       heading: agent.heading,
       ownershipStatus: 'city_transit',
+      araVehicle,
     };
 
+    // Mount procedural rig immediately as the zero-latency fallback
     const rig = createVehicleRig(spawnConfig, this.contactShadowMap);
     rig.root.position.set(agent.x, 0, agent.z);
     rig.root.rotation.y = agent.heading;
     const scale = 0.25 + 0.75 * agent.visibilityBlend;
     rig.root.scale.setScalar(scale);
     this.group.add(rig.root);
-    this.visuals.set(agent.id, { agent, rig });
+
+    const entry: VisualTrafficVehicle = { agent, rig };
+    this.visuals.set(agent.id, entry);
+
+    // Progressively upgrade to the cached, cloned Ara 3D vehicle model (concurrency-capped)
+    void this.hydrateVehicleAra(agent.id, entry, araVehicle);
+  }
+
+  private async hydrateVehicleAra(
+    agentId: string,
+    entry: VisualTrafficVehicle,
+    araSpec: AraVehicleSpec,
+  ): Promise<void> {
+    try {
+      const loadedVeh = await loadAraVehicleProp(araSpec, this.isSoftwareGl);
+      if (this.disposed || this.visuals.get(agentId) !== entry) {
+        loadedVeh.dispose();
+        return;
+      }
+      attachAraVehicleToRig(entry.rig, loadedVeh);
+    } catch {
+      // Keep the procedural fallback rig visible if Ara worker/CDN fails
+    }
   }
 
   private unmountVehicleVisual(id: string): void {
     const entry = this.visuals.get(id);
     if (!entry) return;
+    // Detach any cached Ara clone first without disposing shared prototype GPU buffers
+    if (entry.rig.araVehicle) {
+      entry.rig.araVehicle.dispose();
+      entry.rig.araVehicle = null;
+      entry.rig.hasAraModel = false;
+    }
     if (entry.rig.root.parent) {
       entry.rig.root.parent.remove(entry.rig.root);
     }
-    disposeObject3DSubtree(entry.rig.root);
+    disposeTrafficSubtree(entry.rig.root);
     this.visuals.delete(id);
   }
 
@@ -279,7 +335,7 @@ export class TrafficCirculationManager {
       this.unmountVehicleVisual(id);
     }
     this.visuals.clear();
-    disposeObject3DSubtree(this.signalGroup);
+    disposeTrafficSubtree(this.signalGroup);
     if (this.signalGroup.parent) {
       this.signalGroup.parent.remove(this.signalGroup);
     }

@@ -5,7 +5,7 @@
 **Module Entry Point:** `src/japa/JapaWorldModule.tsx` (`<JapaWorldModule hostAdapter={...} phase2HostPort={...} phase3HostPort={...} phase4HostPort={...} phase5HostPort={...} phase6HostPort={...} phase7HostPort={...} phase8HostPort={...} phase9HostPort={...} />`)  
 **Module Version:** `1.0.0-phase9-complete` (Phases 0–9 complete: living multi-city districts, daily vitals, identity/careers, relationships/emotions/boundaries, in-world phone/discovery/presence, shared events & soft Favor ledger, property/ventures/migration/remittances, civic/safety/ageing/legacy, and settings/telemetry/notices/world-directory/launch-readiness)  
 **Active Milestone:** **Phases 0–9 Complete — Ready for Grok/Cursor TRC Authoritative Mount**  
-**Last Updated:** 2026-12-15
+**Last Updated:** 2026-12-16
 
 ---
 
@@ -56,9 +56,9 @@
 ### Runtime & Technical Compatibility Manifest
 - **Framework:** React 19 + TypeScript + Vite 8 (`vite.config.ts`) + Tailwind CSS 4
 - **3D Renderer:** Three.js `0.187.0` WebGL2 (`THREE.ACESFilmicToneMapping`, `THREE.PCFShadowMap`, `RoomEnvironment` PMREM IBL, automatic software WebGL fallback pacing)
-- **Character & Vehicle Pipeline:** `ara3d@0.29.0` runtime GLB generator (MIT runtime + CC0 MakeHuman meshes + CMU mocap) with instant procedural fallback rigs
+- **Character & Vehicle Pipeline:** `ara3d@0.29.0` runtime GLB generator (MIT runtime + CC0 MakeHuman meshes + CMU mocap) with instant procedural fallback rigs; both parked/drivable vehicles and ambient circulating traffic share a concurrency-capped (`max 2` hardware / `1` software WebGL) Ara vehicle prototype cache (`src/japa/world/araVehicleBridge.ts`, `src/japa/sim/trafficAraSpecs.ts`) that builds each unique `(vehicle, body, colour, accent, livery, variant)` spec once and clones it per vehicle
 - **Coordinate System:** Right-handed Y-up, `1 unit = 1 meter`, `-Z` North; all character, vehicle, building, and prop pivots normalized to bottom-center (`y = 0` flush with ground)
-- **Shared-VRAM Disposal Contract:** Cached GLB clones from `src/japa/world/assetModelLoader.ts` are tagged `userData.sharedAssetMesh = true`; scene disposal (`district.dispose()`, `interior.dispose()`) skips shared meshes so city travel and interior transitions never dispose cached GPU buffers.
+- **Shared-VRAM Disposal Contract:** Cached GLB clones from `src/japa/world/assetModelLoader.ts` and cached Ara 3D vehicle clones from `src/japa/world/araVehicleBridge.ts` are tagged `userData.sharedAssetMesh = true` with detach-only clone `dispose()`; scene disposal (`district.dispose()`, `interior.dispose()`, `trafficManager.dispose()`) skips shared meshes so vehicle despawns, city travel, and interior transitions never dispose cached GPU buffers.
 
 ---
 
@@ -129,7 +129,7 @@
 
 | Source | Format & Location | Count | License / Provenance | Usage |
 | --- | --- | --- | --- | --- |
-| **Ara 3D Gen (`ara3d@0.29.0`)** | Runtime GLB (`src/japa/world/araCharacterBridge.ts`, `araVehicleBridge.ts`) | 18 player presets, 12 city NPCs, featured sidewalk pedestrians, 9 city vehicles | MIT runtime (`ara3d`) + CC0 MakeHuman character meshes + CMU mocap clips (`ara3dgen.com`) | Rigged humans with expressions, carried props (`head_load`, `briefcase`, `handbag`, etc.), street emotes, and fitted drivable vehicles. |
+| **Ara 3D Gen (`ara3d@0.29.0`)** | Runtime GLB (`src/japa/world/araCharacterBridge.ts`, `araVehicleBridge.ts`) | 18 player presets, 12 city NPCs, featured sidewalk pedestrians, 9 drivable city vehicles + cached ambient traffic fleets (danfo, bus, keke, saloon, SUV, muscle, sedan) | MIT runtime (`ara3d`) + CC0 MakeHuman character meshes + CMU mocap clips (`ara3dgen.com`) | Rigged humans with expressions, carried props (`head_load`, `briefcase`, `handbag`, etc.), street emotes, and fitted drivable + circulating ambient vehicles. |
 | **Quaternius CC0** | Local binary `.glb` in `public/models/quaternius/` | 26 files (~6.4 MB total) | CC0 Public Domain (`quaternius.com` via `trebeljahr/quaternius-showcase`) | Multi-story skyline/backdrop buildings (`Building1_Large`..`4`, `2Story_*`, `3Story_*`, `4Story_*`, `6Story_*`), streetlights, traffic lights, street signs (`Sign_Stop`, `Sign_NoParking`), trees (`PalmTree_1`, `BirchTree_1`, `CommonTree_1`), bushes (`Bush_1`, `BushBerries_1`), interior fridge, bookshelf, chairs, houseplants. |
 | **Mint 3D CC0** | Local binary `.glb` in `public/models/mint/` | 17 files (~33 MB total) | CC0 Public Domain (`mint.gg/free-3d-models/`) | Regional trees (`royal-palm-tree`, `alder-tree`, `low-poly-oak-tree`), urban props (`bus-stop-shelter`, `slatted-park-bench`, `low-poly-street-lamp`, `metal-street-trash-can`, `red-fire-hydrant`, `cylindrical-pillar-post-box`, `low-poly-traffic-light`, `concrete-street-planter`), interior hero furniture (`beige-three-seat-sofa`, `double-bed-with-headboard`, `cafe-bistro-table`, `executive-office-desk`, `office-desk-chair`, `areca-palm-in-white-planter`). |
 | **Procedural Canvas PBR & Audio** | Runtime generated (`src/japa/world/textures.ts`, `audio.ts`) | N/A | Project original | Asphalt, sidewalk, brick, stucco, tower facade/emissive, wood/tile/slate interior floors, storefront signage, contact shadows, Web Audio engine/ambience. |
@@ -148,14 +148,16 @@
   - `vehiclePhysics.ts` — Distinct vehicle handling physics, steering, braking, reverse, gear/speed helpers
   - `interactionSystem.ts` — Nearest-interactable resolver, time-of-day solar curve, weather/fog/lighting atmosphere calculator
   - `pedestrianCrowd.ts` — Dynamic sidewalk pedestrian spawning, density scaling, crosswalk vehicle-yield safety, wandering AI
-  - `*.test.ts` — Automated Node test suites (`simulation.test.ts`, `pedestrianCrowd.test.ts`, `assetModelLoader.test.ts`)
+  - `trafficCirculation.ts`, `trafficAraSpecs.ts` — Multi-city ambient traffic lane circulation, intersection signal timing, asset-derived vehicle handling profiles, drivable-equivalent Ara vehicle spec mapping, and concurrency-capped prototype cache
+  - `weatherCycle.ts`, `minimapProjection.ts`, `questDispatch.ts` — Real-time day/night & regional weather profiles (Lagos tropical rainstorm, London fog, Atlanta heat haze), HUD minimap projection, and TRC storyline dispatch state
+  - `*.test.ts` — Automated Node test suites (`simulation.test.ts`, `pedestrianCrowd.test.ts`, `trafficCirculation.test.ts`, `trafficAraVehicles.test.ts`, `weatherCycle.test.ts`, `minimapProjection.test.ts`, `questDispatch.test.ts`, `assetModelLoader.test.ts`)
 - `src/japa/world/` (Three.js presentation layer)
   - `JapaEngine.ts` — Main WebGL2 renderer, camera controller, input hub, city/interior streaming, animation loop
   - `cityBuilder.ts` — Multi-city district builder + Quaternius/Mint GLB upgrade slots
   - `interiors.ts` — On-demand Residence, Café, and Office interior builder + Mint/Quaternius furniture slots
   - `assetModelLoader.ts` — Cached `GLTFLoader` with pure bottom-center scale normalization & shared-VRAM protection
-  - `araCharacterBridge.ts`, `araVehicleBridge.ts`, `humanCharacter.ts`, `vehicles.ts` — Ara 3D Gen & progressive fallback rigs
-  - `pedestrianManager.ts` — Sidewalk crowd visual manager & featured Ara 3D crowd hydration
+  - `araCharacterBridge.ts`, `araVehicleBridge.ts`, `humanCharacter.ts`, `vehicles.ts` — Ara 3D Gen & progressive fallback rigs, plus shared concurrency-capped Ara vehicle prototype cache & non-destructive cloning
+  - `pedestrianManager.ts`, `trafficManager.ts` — Sidewalk crowd visual manager & ambient traffic manager with instant procedural fallback rigs upgraded to cached Ara 3D vehicle clones
   - `textures.ts`, `audio.ts` — Procedural PBR textures & Web Audio synthesizer
 - `src/lib/japa/phase2/` (Drop-in TRC Phase 2 vitals & daily-life contract package — schema `japa.phase2.vitals.v1`)
   - `types.ts` — `VitalState`, `VitalMap`, `deriveLocomotionModifiers`, `DailyLifeActionRequest`, `DailyLifeActionResult`, `Phase2HudVitalsSlice`
@@ -197,14 +199,14 @@ npm run lint
 # 2. Production bundle build
 npm run build
 
-# 3. Full pure simulation, crowd AI, GLB integrity, and Phases 2–9 contract test suites (47 tests)
-npx tsx --test src/japa/sim/simulation.test.ts src/japa/sim/pedestrianCrowd.test.ts src/japa/sim/assetModelLoader.test.ts src/lib/japa/phase2/phase2.test.ts src/lib/japa/phase3/phase3.test.ts src/lib/japa/phase4/phase4.test.ts src/lib/japa/phase5/phase5.test.ts src/lib/japa/phase6/phase6.test.ts src/lib/japa/phase7/phase7.test.ts src/lib/japa/phase8/phase8.test.ts src/lib/japa/phase9/phase9.test.ts
+# 3. Full pure simulation, crowd/traffic AI, Ara vehicle cache, weather/minimap/quest, GLB integrity, and Phases 2–9 contract test suites (68 tests)
+npx tsx --test src/japa/sim/simulation.test.ts src/japa/sim/pedestrianCrowd.test.ts src/japa/sim/trafficCirculation.test.ts src/japa/sim/trafficAraVehicles.test.ts src/japa/sim/weatherCycle.test.ts src/japa/sim/minimapProjection.test.ts src/japa/sim/questDispatch.test.ts src/japa/sim/assetModelLoader.test.ts src/lib/japa/phase2/phase2.test.ts src/lib/japa/phase3/phase3.test.ts src/lib/japa/phase4/phase4.test.ts src/lib/japa/phase5/phase5.test.ts src/lib/japa/phase6/phase6.test.ts src/lib/japa/phase7/phase7.test.ts src/lib/japa/phase8/phase8.test.ts src/lib/japa/phase9/phase9.test.ts
 ```
 
 **Latest Verified Results:**
 - `npm run lint` (`tsc --noEmit`): **PASS** (0 errors)
 - `npm run build` (`vite build`): **PASS**
-- Unit & asset tests: **47 / 47 PASS** (Phase 1 simulation/crowd/GLB + Phases 2–9 contract suites)
+- Unit & asset tests: **68 / 68 PASS** (Phase 1 simulation/crowd/traffic/Ara vehicle cache/weather/minimap/quest/GLB + Phases 2–9 contract suites)
 
 ---
 
