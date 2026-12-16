@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getCityById } from '../contracts/cityCatalogue';
 import {
+  applyWeatherCondition,
   computeRealWorldCityTime,
   computeSkyGradientPalette,
   createInitialWeatherCycleState,
+  getCitySignatureWeather,
   getDayPhaseLabel,
+  getWeatherConditionLabel,
   stepWeatherAndDayNightCycle,
 } from './weatherCycle';
 
@@ -52,27 +55,78 @@ test('dynamic weather transitions automatically across cities and respects calm-
   }
   assert.equal(shifted, true, 'dynamic weather should shift when enabled');
 
-  // Phase 9 calm-weather comfort filter forces clear skies & no dense fog
+  // Phase 9 calm-weather comfort filter forces clear skies, no fog, and no heat haze
   london.weather = 'rain';
   london.fogEnabled = true;
+  london.heatHazeEnabled = true;
   stepWeatherAndDayNightCycle(london, { utcOffsetHours: 0, dt: 0.2, forceCalmClearWeather: true });
   assert.equal(london.weather, 'clear');
   assert.equal(london.fogEnabled, false);
+  assert.equal(london.heatHazeEnabled, false);
+  assert.equal(london.condition, 'clear');
 });
 
-test('sunset sky palette distinguishes midday, golden-hour sunset, midnight stars, and rainy fog across all 3 cities', () => {
+test('city signature weather profiles map Lagos tropical rainstorms, London fog, and Atlanta heat haze with lightning cues', () => {
+  assert.equal(getCitySignatureWeather('lagos'), 'tropical_rainstorm');
+  assert.equal(getCitySignatureWeather('london'), 'london_fog');
+  assert.equal(getCitySignatureWeather('atlanta'), 'atlanta_heat_haze');
+
+  assert.equal(getWeatherConditionLabel('tropical_rainstorm'), 'Tropical Rainstorm');
+  assert.equal(getWeatherConditionLabel('london_fog'), 'London Fog');
+  assert.equal(getWeatherConditionLabel('atlanta_heat_haze'), 'Atlanta Heat Haze');
+
+  const lagos = createInitialWeatherCycleState('lagos', 15.0, 'clear', false, 'paused', false);
+  applyWeatherCondition(lagos, 'tropical_rainstorm', true);
+  assert.equal(lagos.condition, 'tropical_rainstorm');
+  assert.equal(lagos.weather, 'rain');
+  assert.equal(lagos.stormIntensity, 1);
+
+  // Advance until sheet-lightning fires & triggers thunder cue
+  lagos.nextLightningSec = 0.05;
+  const strikeStep = stepWeatherAndDayNightCycle(lagos, { utcOffsetHours: 1, dt: 0.1 });
+  assert.equal(strikeStep.thunderTriggered, true, 'tropical rainstorm should emit thunder cue on lightning strike');
+  assert.ok(lagos.lightningFlash > 0.5, 'lightning flash pulse should peak on strike');
+
+  // Flash should decay cleanly over subsequent frames
+  for (let i = 0; i < 8; i++) {
+    stepWeatherAndDayNightCycle(lagos, { utcOffsetHours: 1, dt: 0.1 });
+  }
+  assert.equal(lagos.lightningFlash, 0, 'lightning flash should decay back to 0');
+
+  // Atlanta heat haze preset
+  const atlanta = createInitialWeatherCycleState('atlanta', 13.5, 'clear', false, 'paused', false);
+  applyWeatherCondition(atlanta, 'atlanta_heat_haze', true);
+  assert.equal(atlanta.condition, 'atlanta_heat_haze');
+  assert.equal(atlanta.heatHazeEnabled, true);
+  assert.equal(atlanta.heatHazeIntensity, 1);
+  assert.equal(atlanta.rainIntensity, 0);
+
+  // London fog preset
+  const london = createInitialWeatherCycleState('london', 14.5, 'clear', false, 'paused', false);
+  applyWeatherCondition(london, 'london_fog', true);
+  assert.equal(london.condition, 'london_fog');
+  assert.equal(london.fogEnabled, true);
+  assert.equal(london.fogIntensity, 1);
+});
+
+test('sunset sky palette distinguishes midday, golden-hour sunset, midnight stars, tropical storms, fog, and Atlanta heat haze', () => {
   for (const cityId of ['lagos', 'london', 'atlanta'] as const) {
     const city = getCityById(cityId)!;
-    const midday = computeSkyGradientPalette(12.5, city.lighting, 0, 0);
-    const sunset = computeSkyGradientPalette(18.3, city.lighting, 0, 0);
-    const midnight = computeSkyGradientPalette(0.0, city.lighting, 0, 0);
-    const rainyFog = computeSkyGradientPalette(18.3, city.lighting, 1, 1);
+    const midday = computeSkyGradientPalette(12.5, city.lighting, 0, 0, 0, 0);
+    const sunset = computeSkyGradientPalette(18.3, city.lighting, 0, 0, 0, 0);
+    const midnight = computeSkyGradientPalette(0.0, city.lighting, 0, 0, 0, 0);
+    const rainyFog = computeSkyGradientPalette(18.3, city.lighting, 1, 1, 0, 0);
+    const heatHaze = computeSkyGradientPalette(13.5, city.lighting, 0, 0, 1, 0);
+    const lightning = computeSkyGradientPalette(15.0, city.lighting, 1, 0, 0, 0.9);
+    const stormDark = computeSkyGradientPalette(15.0, city.lighting, 1, 0, 0, 0);
 
     assert.equal(midday.phaseLabel, 'Midday');
     assert.equal(sunset.phaseLabel, 'Sunset');
     assert.equal(midnight.phaseLabel, 'Midnight');
 
     assert.notEqual(sunset.horizonHex, midday.horizonHex, `${cityId} sunset horizon should differ from midday`);
+    assert.notEqual(heatHaze.horizonHex, midday.horizonHex, `${cityId} heat haze horizon should warm noticeably`);
+    assert.notEqual(lightning.zenithHex, stormDark.zenithHex, `${cityId} lightning flash should brighten storm sky`);
     assert.ok(midnight.starOpacity > 0.5 && midnight.moonOpacity > 0.5, `${cityId} clear midnight should reveal moon & stars`);
     assert.ok(rainyFog.sunDiscOpacity < sunset.sunDiscOpacity, `${cityId} rain & fog should veil sun disc`);
   }

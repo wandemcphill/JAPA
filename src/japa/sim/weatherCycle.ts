@@ -17,17 +17,37 @@ export type DayPhaseLabel =
   | 'Dusk'
   | 'Night';
 
+export type WeatherCondition =
+  | 'clear'
+  | 'tropical_rainstorm'
+  | 'london_fog'
+  | 'atlanta_heat_haze';
+
 export interface DynamicWeatherCycleState {
   cityId: CityId;
   timeOfDay: number; // 0..24
   cycleMode: DayNightCycleMode;
   dynamicWeatherEnabled: boolean;
+  condition: WeatherCondition;
   weather: WeatherMode;
   fogEnabled: boolean;
+  heatHazeEnabled: boolean;
   /** Smooth 0..1 visual intensity for rain particles, audio, and wet asphalt */
   rainIntensity: number;
-  /** Smooth 0..1 visual intensity for dense fog veil */
+  /** Smooth 0..1 tropical storm intensity (heavy wind slant, splashes, lightning/thunder) */
+  stormIntensity: number;
+  /** Smooth 0..1 visual intensity for dense London fog & drifting mist banks */
   fogIntensity: number;
+  /** Smooth 0..1 visual intensity for Atlanta heat haze shimmer & rising thermal dust */
+  heatHazeIntensity: number;
+  /** Transient 0..1 sheet-lightning flash pulse during tropical rainstorms */
+  lightningFlash: number;
+  /** Countdown in seconds until next distant lightning flash during tropical storms */
+  nextLightningSec: number;
+  /** Oscillatory -1..1 wind gust envelope for storm slant and atmospheric audio */
+  windGust: number;
+  /** Accumulated weather simulation time in seconds */
+  weatherElapsedSec: number;
   /** Countdown in seconds until next automatic city climate shift */
   nextWeatherShiftSec: number;
   rngState: number;
@@ -35,8 +55,10 @@ export interface DynamicWeatherCycleState {
 
 export interface CityClimateProfile {
   cityId: CityId;
+  signatureCondition: WeatherCondition;
   rainProbability: number;
   fogProbability: number;
+  heatHazeProbability: number;
   minShiftIntervalSec: number;
   maxShiftIntervalSec: number;
 }
@@ -44,24 +66,30 @@ export interface CityClimateProfile {
 export const CITY_CLIMATE_PROFILES: Record<'lagos' | 'london' | 'atlanta', CityClimateProfile> = {
   lagos: {
     cityId: 'lagos',
-    rainProbability: 0.34,
-    fogProbability: 0.16,
-    minShiftIntervalSec: 45,
-    maxShiftIntervalSec: 80,
+    signatureCondition: 'tropical_rainstorm',
+    rainProbability: 0.44,
+    fogProbability: 0.12,
+    heatHazeProbability: 0.18,
+    minShiftIntervalSec: 42,
+    maxShiftIntervalSec: 76,
   },
   london: {
     cityId: 'london',
-    rainProbability: 0.48,
-    fogProbability: 0.38,
-    minShiftIntervalSec: 40,
-    maxShiftIntervalSec: 75,
+    signatureCondition: 'london_fog',
+    rainProbability: 0.36,
+    fogProbability: 0.48,
+    heatHazeProbability: 0.04,
+    minShiftIntervalSec: 38,
+    maxShiftIntervalSec: 72,
   },
   atlanta: {
     cityId: 'atlanta',
-    rainProbability: 0.28,
-    fogProbability: 0.2,
-    minShiftIntervalSec: 50,
-    maxShiftIntervalSec: 85,
+    signatureCondition: 'atlanta_heat_haze',
+    rainProbability: 0.22,
+    fogProbability: 0.14,
+    heatHazeProbability: 0.48,
+    minShiftIntervalSec: 46,
+    maxShiftIntervalSec: 82,
   },
 };
 
@@ -69,6 +97,90 @@ export function getCityClimateProfile(cityId: CityId): CityClimateProfile {
   if (cityId === 'london') return CITY_CLIMATE_PROFILES.london;
   if (cityId === 'atlanta') return CITY_CLIMATE_PROFILES.atlanta;
   return CITY_CLIMATE_PROFILES.lagos;
+}
+
+export function getCitySignatureWeather(cityId: CityId): WeatherCondition {
+  return getCityClimateProfile(cityId).signatureCondition;
+}
+
+export function getWeatherConditionLabel(condition: WeatherCondition): string {
+  switch (condition) {
+    case 'tropical_rainstorm':
+      return 'Tropical Rainstorm';
+    case 'london_fog':
+      return 'London Fog';
+    case 'atlanta_heat_haze':
+      return 'Atlanta Heat Haze';
+    default:
+      return 'Clear Skies';
+  }
+}
+
+export function deriveWeatherCondition(
+  weather: WeatherMode,
+  fogEnabled: boolean,
+  heatHazeEnabled: boolean,
+): WeatherCondition {
+  if (weather === 'rain') return 'tropical_rainstorm';
+  if (fogEnabled) return 'london_fog';
+  if (heatHazeEnabled) return 'atlanta_heat_haze';
+  return 'clear';
+}
+
+/**
+ * Applies a regional weather condition preset immediately to the weather cycle state.
+ */
+export function applyWeatherCondition(
+  state: DynamicWeatherCycleState,
+  condition: WeatherCondition,
+  immediate = true,
+): void {
+  state.condition = condition;
+  if (condition === 'tropical_rainstorm') {
+    state.weather = 'rain';
+    state.fogEnabled = false;
+    state.heatHazeEnabled = false;
+    if (immediate) {
+      state.rainIntensity = 1;
+      state.stormIntensity = 1;
+      state.fogIntensity = 0;
+      state.heatHazeIntensity = 0;
+      state.nextLightningSec = 3.2;
+    }
+  } else if (condition === 'london_fog') {
+    state.weather = 'clear';
+    state.fogEnabled = true;
+    state.heatHazeEnabled = false;
+    if (immediate) {
+      state.rainIntensity = 0;
+      state.stormIntensity = 0;
+      state.fogIntensity = 1;
+      state.heatHazeIntensity = 0;
+      state.lightningFlash = 0;
+    }
+  } else if (condition === 'atlanta_heat_haze') {
+    state.weather = 'clear';
+    state.fogEnabled = false;
+    state.heatHazeEnabled = true;
+    if (immediate) {
+      state.rainIntensity = 0;
+      state.stormIntensity = 0;
+      state.fogIntensity = 0;
+      state.heatHazeIntensity = 1;
+      state.lightningFlash = 0;
+    }
+  } else {
+    state.weather = 'clear';
+    state.fogEnabled = false;
+    state.heatHazeEnabled = false;
+    if (immediate) {
+      state.rainIntensity = 0;
+      state.stormIntensity = 0;
+      state.fogIntensity = 0;
+      state.heatHazeIntensity = 0;
+      state.lightningFlash = 0;
+    }
+  }
 }
 
 /**
@@ -121,18 +233,30 @@ export function createInitialWeatherCycleState(
   initialFogEnabled: boolean,
   cycleMode: DayNightCycleMode = 'live_cycle',
   dynamicWeatherEnabled = true,
+  initialHeatHazeEnabled = false,
 ): DynamicWeatherCycleState {
   const seed = cityId === 'lagos' ? 41957 : cityId === 'london' ? 88321 : 129403;
   const climate = getCityClimateProfile(cityId);
+  const heatOn = initialWeather === 'rain' ? false : initialHeatHazeEnabled;
+  const condition = deriveWeatherCondition(initialWeather, initialFogEnabled, heatOn);
+  const isStorm = initialWeather === 'rain';
   return {
     cityId,
     timeOfDay: ((initialTimeOfDay % 24) + 24) % 24,
     cycleMode,
     dynamicWeatherEnabled,
+    condition,
     weather: initialWeather,
     fogEnabled: initialFogEnabled,
-    rainIntensity: initialWeather === 'rain' ? 1 : 0,
+    heatHazeEnabled: heatOn,
+    rainIntensity: isStorm ? 1 : 0,
+    stormIntensity: isStorm ? (cityId === 'lagos' ? 1 : 0.78) : 0,
     fogIntensity: initialFogEnabled ? 1 : 0,
+    heatHazeIntensity: heatOn ? 1 : 0,
+    lightningFlash: 0,
+    nextLightningSec: cityId === 'lagos' ? 5.5 : 8.5,
+    windGust: 0,
+    weatherElapsedSec: 0,
     nextWeatherShiftSec: climate.minShiftIntervalSec + 10,
     rngState: seed,
   };
@@ -149,17 +273,21 @@ export interface WeatherCycleStepInput {
 export interface WeatherCycleStepResult {
   weatherShifted: boolean;
   shiftNotice: string | null;
+  thunderTriggered: boolean;
+  thunderIntensity: number;
 }
 
 /**
- * Advances the real-time day/night clock, smoothly interpolates rain/fog intensities,
- * and triggers authentic city-specific weather transitions when dynamicWeatherEnabled is on.
+ * Advances the real-time day/night clock, smoothly interpolates rain/storm/fog/heat-haze intensities,
+ * drives tropical storm wind gusts and sheet-lightning flashes, and triggers authentic
+ * regional city weather shifts when dynamicWeatherEnabled is on.
  */
 export function stepWeatherAndDayNightCycle(
   state: DynamicWeatherCycleState,
   input: WeatherCycleStepInput,
 ): WeatherCycleStepResult {
   const safeDt = Math.min(Math.max(input.dt, 0.001), 0.2);
+  state.weatherElapsedSec += safeDt;
 
   // 1. Advance real-time day/night clock
   if (state.cycleMode === 'real_world_clock') {
@@ -173,33 +301,73 @@ export function stepWeatherAndDayNightCycle(
 
   let weatherShifted = false;
   let shiftNotice: string | null = null;
+  let thunderTriggered = false;
+  let thunderIntensity = 0;
 
-  // 2. Dynamic city weather shifts (disabled when comfort filter forces calm clear weather)
+  // 2. Dynamic regional city weather shifts (disabled when comfort filter forces calm clear weather)
   if (input.forceCalmClearWeather) {
     state.weather = 'clear';
     state.fogEnabled = false;
+    state.heatHazeEnabled = false;
+    state.condition = 'clear';
+    state.lightningFlash = 0;
   } else if (state.dynamicWeatherEnabled) {
     state.nextWeatherShiftSec -= safeDt;
     if (state.nextWeatherShiftSec <= 0) {
       const climate = getCityClimateProfile(state.cityId);
-      const rRain = nextRand(state);
-      const rFog = nextRand(state);
-      const nextWeather: WeatherMode = rRain < climate.rainProbability ? 'rain' : 'clear';
-      // Dawn/night slightly boost coastal/river mist probability
       const tod = computeTimeOfDayState(state.timeOfDay);
-      const fogBoost = tod.nightLightIntensity > 0.35 || tod.sunsetFactor > 0.45 ? 0.12 : 0;
-      const nextFog = rFog < climate.fogProbability + fogBoost;
+      const roll = nextRand(state);
 
-      if (nextWeather !== state.weather || nextFog !== state.fogEnabled) {
+      // Modulate regional probabilities by time of day (e.g. midday favors Atlanta heat haze; dawn/night favors London fog)
+      const heatBoost = tod.daylightFactor > 0.65 ? 0.14 : -0.22;
+      const fogBoost = tod.nightLightIntensity > 0.35 || tod.sunsetFactor > 0.45 ? 0.14 : 0;
+
+      const pRain = Math.max(0.08, climate.rainProbability);
+      const pFog = Math.max(0.05, climate.fogProbability + fogBoost);
+      const pHeat = Math.max(0.0, climate.heatHazeProbability + heatBoost);
+
+      let nextWeather: WeatherMode = 'clear';
+      let nextFog = false;
+      let nextHeat = false;
+
+      if (roll < pRain) {
+        nextWeather = 'rain';
+        // Coastal mist can occasionally accompany heavy rain in London/Lagos
+        nextFog = nextRand(state) < (state.cityId === 'london' ? 0.45 : 0.22);
+      } else if (roll < pRain + pFog) {
+        nextFog = true;
+      } else if (roll < pRain + pFog + pHeat) {
+        nextHeat = true;
+      }
+
+      const nextCond = deriveWeatherCondition(nextWeather, nextFog, nextHeat);
+      if (
+        nextWeather !== state.weather ||
+        nextFog !== state.fogEnabled ||
+        nextHeat !== state.heatHazeEnabled
+      ) {
         state.weather = nextWeather;
         state.fogEnabled = nextFog;
+        state.heatHazeEnabled = nextHeat;
+        state.condition = nextCond;
         weatherShifted = true;
-        if (nextWeather === 'rain' && nextFog) {
-          shiftNotice = 'Weather shift: Misty rain moving across the district.';
-        } else if (nextWeather === 'rain') {
-          shiftNotice = 'Weather shift: Rainfall rolling over the district.';
+        if (nextWeather === 'rain') {
+          shiftNotice =
+            state.cityId === 'lagos'
+              ? 'Weather shift: Tropical rainstorm sweeping across Victoria Island.'
+              : nextFog
+                ? 'Weather shift: Misty rainfall moving across the district.'
+                : 'Weather shift: Heavy rainfall rolling across the avenue.';
         } else if (nextFog) {
-          shiftNotice = 'Weather shift: Atmospheric mist settling along the avenue.';
+          shiftNotice =
+            state.cityId === 'london'
+              ? 'Weather shift: Dense London fog drifting in off the Thames.'
+              : 'Weather shift: Atmospheric mist settling along the avenue.';
+        } else if (nextHeat) {
+          shiftNotice =
+            state.cityId === 'atlanta'
+              ? 'Weather shift: Georgia heat haze shimmering over Peachtree.'
+              : 'Weather shift: Warm thermal heat haze rising from the asphalt.';
         } else {
           shiftNotice = 'Weather shift: Skies clearing across the district.';
         }
@@ -210,16 +378,56 @@ export function stepWeatherAndDayNightCycle(
     }
   }
 
-  // 3. Smooth atmospheric intensity interpolation (fast enough to feel crisp on manual toggles)
+  // Keep derived condition consistent with manual toggles
+  state.condition = deriveWeatherCondition(
+    state.weather,
+    state.fogEnabled,
+    state.heatHazeEnabled,
+  );
+
+  // 3. Smooth atmospheric intensity interpolation
   const targetRain = state.weather === 'rain' ? 1 : 0;
+  const targetStorm =
+    state.weather === 'rain'
+      ? state.cityId === 'lagos' || state.condition === 'tropical_rainstorm'
+        ? 1
+        : 0.72
+      : 0;
   const targetFog = state.fogEnabled ? 1 : 0;
+  const targetHeat = state.heatHazeEnabled && state.weather !== 'rain' ? 1 : 0;
+
   const blend = Math.min(1, safeDt * 3.2);
   state.rainIntensity += (targetRain - state.rainIntensity) * blend;
+  state.stormIntensity += (targetStorm - state.stormIntensity) * blend;
   state.fogIntensity += (targetFog - state.fogIntensity) * blend;
-  if (Math.abs(state.rainIntensity - targetRain) < 0.01) state.rainIntensity = targetRain;
-  if (Math.abs(state.fogIntensity - targetFog) < 0.01) state.fogIntensity = targetFog;
+  state.heatHazeIntensity += (targetHeat - state.heatHazeIntensity) * blend;
 
-  return { weatherShifted, shiftNotice };
+  if (Math.abs(state.rainIntensity - targetRain) < 0.01) state.rainIntensity = targetRain;
+  if (Math.abs(state.stormIntensity - targetStorm) < 0.01) state.stormIntensity = targetStorm;
+  if (Math.abs(state.fogIntensity - targetFog) < 0.01) state.fogIntensity = targetFog;
+  if (Math.abs(state.heatHazeIntensity - targetHeat) < 0.01) state.heatHazeIntensity = targetHeat;
+
+  // 4. Wind gusts & sheet-lightning flashes during tropical rainstorms
+  state.windGust =
+    Math.sin(state.weatherElapsedSec * 0.85) * 0.65 +
+    Math.sin(state.weatherElapsedSec * 2.15 + 1.3) * 0.35;
+
+  if (state.lightningFlash > 0) {
+    state.lightningFlash = Math.max(0, state.lightningFlash - safeDt * 2.9);
+  }
+
+  if (!input.forceCalmClearWeather && state.stormIntensity > 0.6) {
+    state.nextLightningSec -= safeDt;
+    if (state.nextLightningSec <= 0) {
+      state.lightningFlash = 0.78 + nextRand(state) * 0.22;
+      thunderTriggered = true;
+      thunderIntensity = 0.65 + nextRand(state) * 0.35;
+      const baseGap = state.cityId === 'lagos' ? 6.5 : 10.5;
+      state.nextLightningSec = baseGap + nextRand(state) * 7.5;
+    }
+  }
+
+  return { weatherShifted, shiftNotice, thunderTriggered, thunderIntensity };
 }
 
 export interface SkyGradientPalette {
@@ -248,7 +456,7 @@ function lerpHex(hexA: number, hexB: number, t: number): number {
 }
 
 /**
- * Computes rich 3-stop sky dome gradient colors (zenith, warm sunset horizon, ground bounce)
+ * Computes rich 3-stop sky dome gradient colors (zenith, warm sunset/heat-haze horizon, ground bounce)
  * plus sun disc, moon, and starfield visibilities for Lagos, London, and Atlanta.
  */
 export function computeSkyGradientPalette(
@@ -256,10 +464,14 @@ export function computeSkyGradientPalette(
   lighting: CityLightingPalette,
   rainIntensity: number,
   fogIntensity: number,
+  heatHazeIntensity = 0,
+  lightningFlash = 0,
 ): SkyGradientPalette {
   const tod = computeTimeOfDayState(timeOfDay);
   const rain = Math.max(0, Math.min(1, rainIntensity));
   const fog = Math.max(0, Math.min(1, fogIntensity));
+  const heat = Math.max(0, Math.min(1, heatHazeIntensity));
+  const flash = Math.max(0, Math.min(1, lightningFlash));
 
   // Zenith: deep midnight navy -> vibrant city daytime blue -> dusky indigo during sunset
   let zenith = lerpHex(lighting.nightSky, lighting.noonSky, tod.daylightFactor);
@@ -280,30 +492,56 @@ export function computeSkyGradientPalette(
     ground = lerpHex(ground, 0x6b4534, tod.sunsetFactor * 0.45);
   }
 
-  // Overcast rain & atmospheric fog desaturation/veiling
-  if (rain > 0.01) {
-    zenith = lerpHex(zenith, 0x323d4a, rain * 0.52);
-    horizon = lerpHex(horizon, 0x525e6c, rain * 0.52);
+  // Atlanta Heat Haze: sun-bleached amber-peach shimmer band along the horizon & warm zenith wash
+  if (heat > 0.01) {
+    const heatHorizon =
+      tod.daylightFactor > 0.25 ? 0xf2c58a : 0x5c3e2e;
+    const heatZenith =
+      tod.daylightFactor > 0.25 ? 0x8db2d6 : 0x24263b;
+    const heatGround =
+      tod.daylightFactor > 0.25 ? 0xb58d63 : 0x2b2019;
+    zenith = lerpHex(zenith, heatZenith, heat * 0.38);
+    horizon = lerpHex(horizon, heatHorizon, heat * 0.68);
+    ground = lerpHex(ground, heatGround, heat * 0.52);
   }
+
+  // Tropical rainstorm monsoon overcast darkening + momentary sheet-lightning flash
+  if (rain > 0.01) {
+    zenith = lerpHex(zenith, 0x222c38, rain * 0.64);
+    horizon = lerpHex(horizon, 0x43505e, rain * 0.62);
+    ground = lerpHex(ground, 0x28313b, rain * 0.44);
+  }
+  if (flash > 0.02) {
+    zenith = lerpHex(zenith, 0xdbeafe, flash * 0.52);
+    horizon = lerpHex(horizon, 0xf0f7ff, flash * 0.42);
+  }
+
+  // London Fog cool silver-pewter atmospheric veil
   if (fog > 0.01) {
     const mistColor =
       tod.daylightFactor > 0.25
         ? tod.sunsetFactor > 0.4
-          ? 0xd49b7a
-          : 0xc2cdd6
-        : 0x1e293b;
-    zenith = lerpHex(zenith, mistColor, fog * 0.42);
-    horizon = lerpHex(horizon, mistColor, fog * 0.72);
-    ground = lerpHex(ground, mistColor, fog * 0.45);
+          ? 0xcda188
+          : 0xbcc7d1
+        : 0x233042;
+    zenith = lerpHex(zenith, mistColor, fog * 0.52);
+    horizon = lerpHex(horizon, mistColor, fog * 0.82);
+    ground = lerpHex(ground, mistColor, fog * 0.56);
   }
 
-  const clearSkyFactor = Math.max(0.08, (1 - rain * 0.75) * (1 - fog * 0.68));
+  const clearSkyFactor = Math.max(0.06, (1 - rain * 0.82) * (1 - fog * 0.74));
   const sunAboveHorizon = tod.sunElevationRad > -0.08 ? 1 : 0;
-  const sunDiscOpacity = sunAboveHorizon * Math.min(1, (tod.daylightFactor + tod.sunsetFactor * 0.85)) * clearSkyFactor;
-  const sunDiscHex = lerpHex(0xfff4d6, 0xff7b2e, tod.sunsetFactor * 0.9);
+  const sunDiscOpacity =
+    sunAboveHorizon *
+    Math.min(1, tod.daylightFactor + tod.sunsetFactor * 0.85 + heat * 0.22) *
+    clearSkyFactor;
+  let sunDiscHex = lerpHex(0xfff4d6, 0xff7b2e, tod.sunsetFactor * 0.9);
+  if (heat > 0.01) {
+    sunDiscHex = lerpHex(sunDiscHex, 0xffc168, heat * 0.55);
+  }
 
   const moonOpacity = Math.max(0, tod.nightLightIntensity - 0.15) * 1.15 * clearSkyFactor;
-  const starOpacity = Math.max(0, tod.nightLightIntensity - 0.35) * 1.45 * clearSkyFactor;
+  const starOpacity = Math.max(0, tod.nightLightIntensity - 0.35) * 1.45 * clearSkyFactor * (1 - heat * 0.3);
 
   return {
     zenithHex: zenith,

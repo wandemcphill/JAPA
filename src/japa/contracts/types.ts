@@ -34,9 +34,13 @@ import type {
   Phase9HudProductionSlice,
   ProductionState,
 } from '../../lib/japa/phase9/types';
-import type { DayNightCycleMode, DayPhaseLabel } from '../sim/weatherCycle';
+import type {
+  DayNightCycleMode,
+  DayPhaseLabel,
+  WeatherCondition,
+} from '../sim/weatherCycle';
 
-export type { DayNightCycleMode, DayPhaseLabel };
+export type { DayNightCycleMode, DayPhaseLabel, WeatherCondition };
 
 export type GameScreenState = 'title' | 'playing' | 'paused';
 
@@ -352,6 +356,8 @@ export interface PlayerSaveState {
   timeOfDay: number;
   weather: WeatherMode;
   fogEnabled: boolean;
+  heatHazeEnabled?: boolean;
+  weatherCondition?: WeatherCondition;
   dayNightCycleMode?: DayNightCycleMode;
   dynamicWeatherEnabled?: boolean;
   playerCharacterPreset?: string;
@@ -450,6 +456,9 @@ export interface EngineHudSnapshot {
   dynamicWeatherEnabled: boolean;
   weather: WeatherMode;
   fogEnabled: boolean;
+  heatHazeEnabled: boolean;
+  weatherCondition: WeatherCondition;
+  weatherConditionLabel: string;
   cameraMode: CameraMode;
   nearbyInteractable: {
     interactionId: string;

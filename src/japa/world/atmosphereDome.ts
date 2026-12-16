@@ -152,6 +152,8 @@ export class AtmosphereSkyDome {
     lighting: CityLightingPalette;
     rainIntensity: number;
     fogIntensity: number;
+    heatHazeIntensity?: number;
+    lightningFlash?: number;
     anchorX: number;
     anchorZ: number;
     visible: boolean;
@@ -161,12 +163,16 @@ export class AtmosphereSkyDome {
 
     this.group.position.set(params.anchorX, 0, params.anchorZ);
 
+    const heat = params.heatHazeIntensity ?? 0;
+    const flash = params.lightningFlash ?? 0;
     const tod = computeTimeOfDayState(params.timeOfDay);
     const sky = computeSkyGradientPalette(
       params.timeOfDay,
       params.lighting,
       params.rainIntensity,
       params.fogIntensity,
+      heat,
+      flash,
     );
 
     const elev = tod.sunElevationRad;
@@ -182,7 +188,7 @@ export class AtmosphereSkyDome {
     this.skyMat.uniforms.uGroundColor.value.setHex(sky.groundHex);
     this.skyMat.uniforms.uSunDir.value.copy(this.sunDirVec);
     this.skyMat.uniforms.uSunGlowColor.value.setHex(sky.sunDiscHex);
-    this.skyMat.uniforms.uSunsetFactor.value = tod.sunsetFactor;
+    this.skyMat.uniforms.uSunsetFactor.value = Math.min(1, tod.sunsetFactor + heat * 0.42);
     this.skyMat.uniforms.uSunVisibility.value = sky.sunDiscOpacity;
 
     // Position Sun disc & orient toward viewer origin

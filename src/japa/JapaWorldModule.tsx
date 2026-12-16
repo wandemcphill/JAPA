@@ -19,6 +19,7 @@ import {
   PhoneSectionTab,
   QuestDispatchTab,
   SharedSocialHubTab,
+  WeatherCondition,
   WeatherMode,
 } from './contracts/types';
 import { HudOverlay } from './ui/HudOverlay';
@@ -229,6 +230,9 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
       dynamicWeatherEnabled: true,
       weather: 'clear',
       fogEnabled: false,
+      heatHazeEnabled: false,
+      weatherCondition: 'clear',
+      weatherConditionLabel: 'Clear Skies',
       cameraMode: 'third_person',
       nearbyInteractable: null,
       playerPos: { x: -7.5, y: 0, z: 16 },
@@ -420,6 +424,18 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
         phase9HostPort,
       );
       engineRef.current = engine;
+      const weatherParam =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('weather')
+          : null;
+      if (
+        weatherParam === 'clear' ||
+        weatherParam === 'tropical_rainstorm' ||
+        weatherParam === 'london_fog' ||
+        weatherParam === 'atlanta_heat_haze'
+      ) {
+        engine.setWeatherCondition(weatherParam, true);
+      }
       if (autoStart) {
         engine.startGame();
       }
@@ -619,6 +635,14 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
   const handleToggleFog = useCallback(() => {
     engineRef.current?.setFogEnabled(!hud.fogEnabled);
   }, [hud.fogEnabled]);
+
+  const handleToggleHeatHaze = useCallback(() => {
+    engineRef.current?.setHeatHazeEnabled(!hud.heatHazeEnabled);
+  }, [hud.heatHazeEnabled]);
+
+  const handleSelectWeatherCondition = useCallback((condition: WeatherCondition) => {
+    engineRef.current?.setWeatherCondition(condition);
+  }, []);
 
   const handleQuickDrive = useCallback((vehicleIndex = 0) => {
     engineRef.current?.quickEnterVehicle(vehicleIndex);
@@ -1151,6 +1175,8 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
       data-day-phase={hud.dayPhaseLabel}
       data-weather={hud.weather}
       data-fog={hud.fogEnabled ? 'true' : 'false'}
+      data-heat-haze={hud.heatHazeEnabled ? 'true' : 'false'}
+      data-weather-condition={hud.weatherCondition}
       data-cycle-mode={hud.dayNightCycleMode}
       data-dynamic-weather={hud.dynamicWeatherEnabled ? 'true' : 'false'}
       data-pose={hud.pose}
@@ -1307,6 +1333,8 @@ export const JapaWorldModule: React.FC<JapaWorldModuleProps> = ({
           onToggleDynamicWeather={handleToggleDynamicWeather}
           onSetWeather={handleSetWeather}
           onToggleFog={handleToggleFog}
+          onToggleHeatHaze={handleToggleHeatHaze}
+          onSelectWeatherCondition={handleSelectWeatherCondition}
           onQuickDrive={handleQuickDrive}
           onQuickInterior={handleQuickInterior}
           onExitInterior={handleExitInterior}

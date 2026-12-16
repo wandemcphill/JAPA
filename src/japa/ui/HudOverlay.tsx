@@ -26,6 +26,7 @@ import {
   UserRound,
   Volume2,
   VolumeX,
+  Waves,
 } from 'lucide-react';
 import { getCityById } from '../contracts/cityCatalogue';
 import {
@@ -46,6 +47,7 @@ import {
   QuestDispatchTab,
   SharedSocialHubTab,
   VehicleSpawnConfig,
+  WeatherCondition,
   WeatherMode,
 } from '../contracts/types';
 import type { BiographyPatch, Phase3ActionResult } from '../../lib/japa/phase3';
@@ -228,6 +230,8 @@ interface HudOverlayProps {
   onToggleDynamicWeather: () => void;
   onSetWeather: (weather: WeatherMode) => void;
   onToggleFog: () => void;
+  onToggleHeatHaze: () => void;
+  onSelectWeatherCondition: (condition: WeatherCondition) => void;
   onQuickDrive: (vehicleIndex?: number) => void;
   onQuickInterior: (type: InteriorType) => void;
   onExitInterior: () => void;
@@ -371,6 +375,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleDynamicWeather,
   onSetWeather,
   onToggleFog,
+  onToggleHeatHaze,
+  onSelectWeatherCondition,
   onQuickDrive,
   onQuickInterior,
   onExitInterior,
@@ -457,8 +463,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     ? hud.activeInteriorName
     : [
         hud.dayPhaseLabel,
-        hud.weather === 'rain' ? 'Rain' : null,
-        hud.fogEnabled ? 'Fog' : null,
+        hud.weatherCondition !== 'clear' ? hud.weatherConditionLabel : null,
       ]
         .filter(Boolean)
         .join(' · ');
@@ -1280,6 +1285,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             dynamicWeatherEnabled={hud.dynamicWeatherEnabled}
             weather={hud.weather}
             fogEnabled={hud.fogEnabled}
+            heatHazeEnabled={hud.heatHazeEnabled}
+            weatherCondition={hud.weatherCondition}
+            weatherConditionLabel={hud.weatherConditionLabel}
             isIndoors={Boolean(hud.activeInteriorName)}
             onSelectPreset={onSelectPreset}
             onSetTimeOfDay={onSetTimeOfDay}
@@ -1287,6 +1295,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             onToggleDynamicWeather={onToggleDynamicWeather}
             onToggleRain={() => onSetWeather(hud.weather === 'clear' ? 'rain' : 'clear')}
             onToggleFog={onToggleFog}
+            onToggleHeatHaze={onToggleHeatHaze}
+            onSelectWeatherCondition={onSelectWeatherCondition}
             onClose={onToggleEnvPanel}
           />
         )}
@@ -1347,7 +1357,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 })}
               </div>
 
-              {/* Rain & Fog Quick Toggles */}
+              {/* Regional Weather Quick Toggles (Storm/Rain, Fog, Heat Haze) */}
               <div className="flex items-center gap-1 pr-2 border-r border-white/12">
                 <button
                   type="button"
@@ -1365,7 +1375,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   }`}
                 >
                   <CloudRain className="w-3.5 h-3.5" />
-                  <span>Rain</span>
+                  <span>{hud.cityId === 'lagos' ? 'Storm' : 'Rain'}</span>
                 </button>
                 <button
                   type="button"
@@ -1384,6 +1394,24 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 >
                   <CloudFog className="w-3.5 h-3.5" />
                   <span>Fog</span>
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="dock-haze-btn"
+                  aria-pressed={hud.heatHazeEnabled}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleHeatHaze();
+                  }}
+                  className={`px-2 py-1 text-xs rounded flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                    hud.heatHazeEnabled
+                      ? 'bg-[#6b431f] text-white font-medium'
+                      : 'text-[#cfc9bc] hover:text-white hover:bg-white/8'
+                  }`}
+                >
+                  <Waves className="w-3.5 h-3.5" />
+                  <span>Haze</span>
                 </button>
               </div>
 

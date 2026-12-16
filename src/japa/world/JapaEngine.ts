@@ -148,11 +148,15 @@ import {
   stepVehiclePhysics,
 } from '../sim/vehiclePhysics';
 import {
+  applyWeatherCondition,
   computeSkyGradientPalette,
   createInitialWeatherCycleState,
+  deriveWeatherCondition,
   DynamicWeatherCycleState,
   getDayPhaseLabel,
+  getWeatherConditionLabel,
   stepWeatherAndDayNightCycle,
+  WeatherCondition,
 } from '../sim/weatherCycle';
 import { loadAraCharacter, resolveAraCharacterInput } from './araCharacterBridge';
 import { loadAraVehicleProp } from './araVehicleBridge';
@@ -176,6 +180,7 @@ import { PedestrianCrowdManager } from './pedestrianManager';
 import { TrafficCirculationManager } from './trafficManager';
 import { createProceduralTexturePack, ProceduralTexturePack } from './textures';
 import { attachAraVehicleToRig } from './vehicles';
+import { WeatherEffectsSystem } from './weatherEffects';
 
 // Module-scope scratch math helpers (zero GC inside render loop)
 const _vecA = new THREE.Vector3();
@@ -237,10 +242,8 @@ export class JapaEngine {
   private fillLight!: THREE.DirectionalLight;
   private skyDome!: AtmosphereSkyDome;
 
-  // Rain streak system (pooled LineSegments BufferGeometry)
-  private rainLines!: THREE.LineSegments;
-  private rainPositions!: Float32Array;
-  private readonly rainCount = 340;
+  // Regional 3D weather particle & shader system (tropical rainstorm, London fog, Atlanta heat haze)
+  private weatherEffects!: WeatherEffectsSystem;
 
   // Active world modules
   private district: BuiltCityDistrict | null = null;
@@ -256,6 +259,7 @@ export class JapaEngine {
   private timeOfDay = 16.2;
   private weather: WeatherMode = 'clear';
   private fogEnabled = false;
+  private heatHazeEnabled = false;
   private weatherCycleState: DynamicWeatherCycleState = createInitialWeatherCycleState(
     'lagos',
     16.2,
@@ -263,6 +267,7 @@ export class JapaEngine {
     false,
     'live_cycle',
     true,
+    false,
   );
   private cameraMode: CameraMode = 'third_person';
 
@@ -488,7 +493,8 @@ export class JapaEngine {
 
     this.initRendererAndScene();
     this.initPlayerRig();
-    this.initRainSystem();
+    this.weatherEffects = new WeatherEffectsSystem();
+    this.scene.add(this.weatherEffects.group);
     this.questBeacon = new QuestWaypointBeacon();
     this.scene.add(this.questBeacon.root);
     // Kick off priority Ara 3D player build before NPC & vehicle hydration
@@ -621,10 +627,8 @@ export class JapaEngine {
     if (settings.contentComfort.lowStimulationWeather) {
       this.weather = 'clear';
       this.fogEnabled = false;
-      this.weatherCycleState.weather = 'clear';
-      this.weatherCycleState.fogEnabled = false;
-      this.weatherCycleState.rainIntensity = 0;
-      this.weatherCycleState.fogIntensity = 0;
+      this.heatHazeEnabled = false;
+      applyWeatherCondition(this.weatherCycleState, 'clear', true);
       this.applyAtmosphere();
     }
   }
@@ -711,35 +715,6 @@ export class JapaEngine {
     this.scene.add(this.playerRig.root);
   }
 
-  private initRainSystem(): void {
-    const geo = new THREE.BufferGeometry();
-    // 2 vertices per rain streak (top and bottom of drop)
-    this.rainPositions = new Float32Array(this.rainCount * 6);
-    for (let i = 0; i < this.rainCount; i++) {
-      const rx = (Math.random() - 0.5) * 38;
-      const ry = Math.random() * 18;
-      const rz = (Math.random() - 0.5) * 38;
-      const idx = i * 6;
-      this.rainPositions[idx] = rx;
-      this.rainPositions[idx + 1] = ry + 0.65;
-      this.rainPositions[idx + 2] = rz;
-      this.rainPositions[idx + 3] = rx - 0.08;
-      this.rainPositions[idx + 4] = ry;
-      this.rainPositions[idx + 5] = rz;
-    }
-    geo.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3));
-    const mat = new THREE.LineBasicMaterial({
-      color: 0xd4e6f8,
-      transparent: true,
-      opacity: 0.52,
-      depthWrite: false,
-    });
-    this.rainLines = new THREE.LineSegments(geo, mat);
-    this.rainLines.visible = false;
-    this.rainLines.frustumCulled = false;
-    this.scene.add(this.rainLines);
-  }
-
   public loadCity(cityId: CityId, restoreSave: PlayerSaveState | null = null): void {
     const city = getCityById(cityId);
     if (!city || city.availability !== 'available') {
@@ -779,9 +754,11 @@ export class JapaEngine {
     this.timeOfDay = restoreSave ? restoreSave.timeOfDay : city.defaultTimeOfDay;
     this.weather = restoreSave ? restoreSave.weather : city.defaultWeather;
     this.fogEnabled = restoreSave ? restoreSave.fogEnabled : false;
+    this.heatHazeEnabled = restoreSave?.heatHazeEnabled ?? false;
     if (this.productionState.settings.contentComfort.lowStimulationWeather) {
       this.weather = 'clear';
       this.fogEnabled = false;
+      this.heatHazeEnabled = false;
     }
 
     this.weatherCycleState = createInitialWeatherCycleState(
@@ -791,6 +768,7 @@ export class JapaEngine {
       this.fogEnabled,
       prevCycleMode,
       prevDynamicWeather,
+      this.heatHazeEnabled,
     );
     if (prevCycleMode === 'real_world_clock') {
       stepWeatherAndDayNightCycle(this.weatherCycleState, {
@@ -1095,6 +1073,20 @@ export class JapaEngine {
     this.weather = weather;
     this.weatherCycleState.weather = weather;
     this.weatherCycleState.rainIntensity = weather === 'rain' ? 1 : 0;
+    this.weatherCycleState.stormIntensity = weather === 'rain' ? 1 : 0;
+    if (weather === 'rain') {
+      this.heatHazeEnabled = false;
+      this.weatherCycleState.heatHazeEnabled = false;
+      this.weatherCycleState.heatHazeIntensity = 0;
+      this.weatherCycleState.nextLightningSec = 3.4;
+    } else {
+      this.weatherCycleState.lightningFlash = 0;
+    }
+    this.weatherCycleState.condition = deriveWeatherCondition(
+      this.weather,
+      this.fogEnabled,
+      this.heatHazeEnabled,
+    );
     this.applyAtmosphere();
     this.renderImmediate();
     this.emitHudSnapshot(true);
@@ -1104,8 +1096,55 @@ export class JapaEngine {
     this.fogEnabled = enabled;
     this.weatherCycleState.fogEnabled = enabled;
     this.weatherCycleState.fogIntensity = enabled ? 1 : 0;
+    if (enabled) {
+      this.heatHazeEnabled = false;
+      this.weatherCycleState.heatHazeEnabled = false;
+      this.weatherCycleState.heatHazeIntensity = 0;
+    }
+    this.weatherCycleState.condition = deriveWeatherCondition(
+      this.weather,
+      this.fogEnabled,
+      this.heatHazeEnabled,
+    );
     this.applyAtmosphere();
     this.renderImmediate();
+    this.emitHudSnapshot(true);
+  }
+
+  public setHeatHazeEnabled(enabled: boolean): void {
+    this.heatHazeEnabled = enabled;
+    this.weatherCycleState.heatHazeEnabled = enabled;
+    this.weatherCycleState.heatHazeIntensity = enabled ? 1 : 0;
+    if (enabled) {
+      this.weather = 'clear';
+      this.fogEnabled = false;
+      this.weatherCycleState.weather = 'clear';
+      this.weatherCycleState.fogEnabled = false;
+      this.weatherCycleState.rainIntensity = 0;
+      this.weatherCycleState.stormIntensity = 0;
+      this.weatherCycleState.fogIntensity = 0;
+      this.weatherCycleState.lightningFlash = 0;
+    }
+    this.weatherCycleState.condition = deriveWeatherCondition(
+      this.weather,
+      this.fogEnabled,
+      this.heatHazeEnabled,
+    );
+    this.applyAtmosphere();
+    this.renderImmediate();
+    this.emitHudSnapshot(true);
+  }
+
+  public setWeatherCondition(condition: WeatherCondition, silent = false): void {
+    applyWeatherCondition(this.weatherCycleState, condition, true);
+    this.weather = this.weatherCycleState.weather;
+    this.fogEnabled = this.weatherCycleState.fogEnabled;
+    this.heatHazeEnabled = this.weatherCycleState.heatHazeEnabled;
+    this.applyAtmosphere();
+    this.renderImmediate();
+    if (!silent) {
+      this.showToast(`Weather: ${getWeatherConditionLabel(condition)}`);
+    }
     this.emitHudSnapshot(true);
   }
 
@@ -1150,6 +1189,8 @@ export class JapaEngine {
       timeOfDay: Number(this.timeOfDay.toFixed(2)),
       weather: this.weather,
       fogEnabled: this.fogEnabled,
+      heatHazeEnabled: this.heatHazeEnabled,
+      weatherCondition: this.weatherCycleState.condition,
       dayNightCycleMode: this.weatherCycleState.cycleMode,
       dynamicWeatherEnabled: this.weatherCycleState.dynamicWeatherEnabled,
       playerCharacterPreset: this.playerCharacterPreset,
@@ -2991,7 +3032,7 @@ export class JapaEngine {
     this.nearbyInteractable = null;
     this.activeDailyLifeMenu = null;
     this.district.group.visible = false;
-    this.rainLines.visible = false;
+    this.weatherEffects.group.visible = false;
 
     const interior = buildFurnishedInterior(this.district.city.cityId, bCfg, this.textures);
     this.activeInterior = interior;
@@ -3107,7 +3148,10 @@ export class JapaEngine {
     const city = this.district.city;
     const tod = computeTimeOfDayState(this.timeOfDay);
     const rainIntensity = this.weatherCycleState.rainIntensity;
+    const stormIntensity = this.weatherCycleState.stormIntensity;
     const fogIntensity = this.weatherCycleState.fogIntensity;
+    const heatHazeIntensity = this.weatherCycleState.heatHazeIntensity;
+    const lightningFlash = this.weatherCycleState.lightningFlash;
 
     if (this.activeInterior) {
       (this.scene.background as THREE.Color).setHex(0x16181e);
@@ -3119,12 +3163,14 @@ export class JapaEngine {
       this.hemiLight.groundColor.setHex(0x4a433b);
       this.hemiLight.intensity = this.activeInterior.ambientIntensity;
       this.fillLight.intensity = 0.25;
-      this.rainLines.visible = false;
+      this.weatherEffects.group.visible = false;
       this.skyDome?.update({
         timeOfDay: this.timeOfDay,
         lighting: city.lighting,
         rainIntensity,
         fogIntensity,
+        heatHazeIntensity,
+        lightningFlash,
         anchorX: 0,
         anchorZ: 0,
         visible: false,
@@ -3132,7 +3178,7 @@ export class JapaEngine {
       return;
     }
 
-    // Outdoor dynamic sky dome, fog, golden hour sunset, midnight streetlights & rain wet roads
+    // Outdoor dynamic sky dome, regional fog, tropical rainstorms, Atlanta heat haze & streetlights
     const palette = city.lighting;
     const atmo = computeEnvironmentAtmosphere({
       daylightFactor: tod.daylightFactor,
@@ -3143,15 +3189,27 @@ export class JapaEngine {
       fogEnabled: this.fogEnabled,
     });
 
-    const sky = computeSkyGradientPalette(this.timeOfDay, palette, rainIntensity, fogIntensity);
+    const sky = computeSkyGradientPalette(
+      this.timeOfDay,
+      palette,
+      rainIntensity,
+      fogIntensity,
+      heatHazeIntensity,
+      lightningFlash,
+    );
 
     // Match scene background & exponential fog smoothly to the sky dome's horizon band
     _colorA.setHex(sky.horizonHex);
     (this.scene.background as THREE.Color).copy(_colorA);
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(_colorA);
-    const baseFog = palette.fogDensityNight + (palette.fogDensityDay - palette.fogDensityNight) * tod.daylightFactor;
-    fog.density = baseFog + rainIntensity * 0.0052 + fogIntensity * 0.022;
+    const baseFog =
+      palette.fogDensityNight + (palette.fogDensityDay - palette.fogDensityNight) * tod.daylightFactor;
+    fog.density =
+      baseFog +
+      rainIntensity * (0.0052 + stormIntensity * 0.0024) +
+      fogIntensity * 0.024 +
+      heatHazeIntensity * 0.0038;
 
     // Anchor procedural 3-stop sky dome (zenith/horizon/ground + sun/moon/stars) to active viewpoint
     const anchorX = this.activeVehicle ? this.activeVehicle.state.x : this.playerX;
@@ -3161,17 +3219,27 @@ export class JapaEngine {
       lighting: palette,
       rainIntensity,
       fogIntensity,
+      heatHazeIntensity,
+      lightningFlash,
       anchorX,
       anchorZ,
       visible: true,
     });
 
-    // Modulate studio IBL intensity & asphalt roughness/metalness (wet rain reflections)
-    this.scene.environmentIntensity = (0.18 + tod.daylightFactor * 0.82) * (1 - rainIntensity * 0.14);
-    this.district.roadMaterial.roughness = 0.84 - rainIntensity * 0.5;
-    this.district.roadMaterial.metalness = 0.04 + rainIntensity * 0.24;
+    // Modulate studio IBL intensity & asphalt roughness/metalness (wet storm reflections or warm mirage sheen)
+    this.scene.environmentIntensity =
+      (0.18 + tod.daylightFactor * 0.82) *
+        (1 - rainIntensity * 0.18) *
+        (1 + heatHazeIntensity * 0.12) +
+      lightningFlash * 0.55;
+    this.district.roadMaterial.roughness = Math.max(
+      0.22,
+      0.84 - rainIntensity * (0.48 + stormIntensity * 0.1) - heatHazeIntensity * 0.16,
+    );
+    this.district.roadMaterial.metalness =
+      0.04 + rainIntensity * (0.24 + stormIntensity * 0.08) + heatHazeIntensity * 0.06;
 
-    // Sun position & intensity
+    // Sun position & intensity (with heat-haze solar warmth and tropical storm lightning pulse)
     const sunDist = 58;
     const elev = Math.max(0.14, tod.sunElevationRad);
     this.sunLight.position.set(
@@ -3182,10 +3250,18 @@ export class JapaEngine {
     this.sunLight.color
       .setHex(palette.sunWarmth)
       .lerp(_colorB.setHex(0xff7e33), tod.sunsetFactor * 0.85);
+    if (heatHazeIntensity > 0.02) {
+      this.sunLight.color.lerp(_colorB.setHex(0xffb85c), heatHazeIntensity * 0.52);
+    }
+    if (lightningFlash > 0.02) {
+      this.sunLight.color.lerp(_colorB.setHex(0xe8f3ff), lightningFlash * 0.8);
+    }
     this.sunLight.intensity =
       (0.14 + tod.daylightFactor * 2.2) *
-      (1 - rainIntensity * 0.38) *
-      (1 - fogIntensity * 0.22);
+        (1 - rainIntensity * (0.36 + stormIntensity * 0.14)) *
+        (1 - fogIntensity * 0.28) *
+        (1 + heatHazeIntensity * 0.22) +
+      lightningFlash * 2.1;
 
     this.hemiLight.color
       .setHex(0x131e33)
@@ -3193,32 +3269,62 @@ export class JapaEngine {
     if (tod.sunsetFactor > 0.12) {
       this.hemiLight.color.lerp(_colorB.setHex(0xff9d5c), tod.sunsetFactor * 0.62);
     }
+    if (heatHazeIntensity > 0.02) {
+      this.hemiLight.color.lerp(_colorB.setHex(0xffd08a), heatHazeIntensity * 0.45);
+    }
+    if (fogIntensity > 0.02) {
+      this.hemiLight.color.lerp(_colorB.setHex(0xc8d4de), fogIntensity * 0.42);
+    }
+    if (lightningFlash > 0.02) {
+      this.hemiLight.color.lerp(_colorB.setHex(0xdceeff), lightningFlash * 0.72);
+    }
+
     this.hemiLight.groundColor
       .setHex(0x0c0f16)
       .lerp(_colorB.setHex(palette.hemiGroundDay), tod.daylightFactor);
     if (tod.sunsetFactor > 0.15) {
       this.hemiLight.groundColor.lerp(_colorB.setHex(0x7d4c33), tod.sunsetFactor * 0.38);
     }
-    this.hemiLight.intensity = 0.24 + tod.daylightFactor * 0.72;
+    if (heatHazeIntensity > 0.02) {
+      this.hemiLight.groundColor.lerp(_colorB.setHex(0xa87c4f), heatHazeIntensity * 0.48);
+    }
+    this.hemiLight.intensity = 0.24 + tod.daylightFactor * 0.72 + lightningFlash * 0.65;
     this.fillLight.intensity = 0.12 + tod.daylightFactor * 0.38;
 
-    // Streetlamps & building interior window glow at dusk/midnight
+    // Streetlamps & building interior window glow at dusk/midnight + London fog/storm overcast visibility
+    const fogLampBoost = Math.max(fogIntensity * 0.95, stormIntensity * 0.65);
+    const lampEmissive = Math.max(atmo.streetLampEmissive, fogLampBoost);
+    const lampPoint = Math.max(atmo.streetLampPointIntensity, fogLampBoost * 1.15);
     for (const mat of this.district.nightLampMats) {
-      mat.emissiveIntensity = atmo.streetLampEmissive;
+      mat.emissiveIntensity = lampEmissive;
     }
     for (const mat of this.district.windowGlowMats) {
-      mat.emissiveIntensity = atmo.windowEmissive;
+      mat.emissiveIntensity = Math.max(atmo.windowEmissive, fogLampBoost * 0.45);
     }
     for (const pt of this.district.nightPointLights) {
-      pt.intensity = atmo.streetLampPointIntensity;
+      pt.intensity = lampPoint;
     }
     for (const v of this.district.vehicles) {
-      v.rig.headlightMat.emissiveIntensity = 0.35 + tod.nightLightIntensity * 2.4;
+      v.rig.headlightMat.emissiveIntensity =
+        0.35 + Math.max(tod.nightLightIntensity, fogLampBoost * 0.7) * 2.4;
     }
 
-    const rainMat = this.rainLines.material as THREE.LineBasicMaterial;
-    rainMat.opacity = 0.56 * rainIntensity;
-    this.rainLines.visible = rainIntensity > 0.03;
+    // Sync outdoor weather particle visibility & tint immediately on toggle
+    this.weatherEffects.update({
+      dt: 0.001,
+      elapsed: this.elapsed,
+      anchorX,
+      anchorZ,
+      rainIntensity,
+      stormIntensity,
+      fogIntensity,
+      heatHazeIntensity,
+      lightningFlash,
+      windGust: this.weatherCycleState.windGust,
+      daylightFactor: tod.daylightFactor,
+      sunsetFactor: tod.sunsetFactor,
+      visible: true,
+    });
   }
 
   private attachEvents(): void {
@@ -3677,7 +3783,7 @@ export class JapaEngine {
       );
     }
 
-    // Advance real-time day/night clock & dynamic city weather progression
+    // Advance real-time day/night clock & regional dynamic weather progression
     const weatherStep = stepWeatherAndDayNightCycle(this.weatherCycleState, {
       utcOffsetHours: this.district.city.utcOffsetHours,
       dt,
@@ -3686,21 +3792,44 @@ export class JapaEngine {
     this.timeOfDay = this.weatherCycleState.timeOfDay;
     this.weather = this.weatherCycleState.weather;
     this.fogEnabled = this.weatherCycleState.fogEnabled;
+    this.heatHazeEnabled = this.weatherCycleState.heatHazeEnabled;
     if (weatherStep.weatherShifted && weatherStep.shiftNotice) {
       this.showToast(weatherStep.shiftNotice);
     }
+    if (weatherStep.thunderTriggered) {
+      this.audio.playThunderRumble(weatherStep.thunderIntensity, Boolean(this.activeInterior));
+    }
     this.applyAtmosphere();
-    this.audio.updateRainAmbience(
-      this.weatherCycleState.rainIntensity,
-      Boolean(this.activeInterior),
-    );
+    this.audio.updateWeatherAmbience({
+      rainIntensity: this.weatherCycleState.rainIntensity,
+      stormIntensity: this.weatherCycleState.stormIntensity,
+      fogIntensity: this.weatherCycleState.fogIntensity,
+      heatHazeIntensity: this.weatherCycleState.heatHazeIntensity,
+      windGust: this.weatherCycleState.windGust,
+      isIndoors: Boolean(this.activeInterior),
+    });
 
-    // Update patrolling World Characters & weather particles outdoors
+    // Update patrolling World Characters & regional weather particles outdoors
     if (!this.activeInterior) {
       this.updateNpcs(dt);
-      if (this.weatherCycleState.rainIntensity > 0.03) {
-        this.updateRain(dt);
-      }
+      const tod = computeTimeOfDayState(this.timeOfDay);
+      const anchorX = this.activeVehicle ? this.activeVehicle.state.x : this.playerX;
+      const anchorZ = this.activeVehicle ? this.activeVehicle.state.z : this.playerZ;
+      this.weatherEffects.update({
+        dt,
+        elapsed: this.elapsed,
+        anchorX,
+        anchorZ,
+        rainIntensity: this.weatherCycleState.rainIntensity,
+        stormIntensity: this.weatherCycleState.stormIntensity,
+        fogIntensity: this.weatherCycleState.fogIntensity,
+        heatHazeIntensity: this.weatherCycleState.heatHazeIntensity,
+        lightningFlash: this.weatherCycleState.lightningFlash,
+        windGust: this.weatherCycleState.windGust,
+        daylightFactor: tod.daylightFactor,
+        sunsetFactor: tod.sunsetFactor,
+        visible: true,
+      });
     }
 
     // Periodic wall-clock vital decay tick (every 30s)
@@ -3842,33 +3971,6 @@ export class JapaEngine {
     }
   }
 
-  private updateRain(dt: number): void {
-    const posAttr = this.rainLines.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const arr = this.rainPositions;
-    const centerX = this.activeVehicle ? this.activeVehicle.state.x : this.playerX;
-    const centerZ = this.activeVehicle ? this.activeVehicle.state.z : this.playerZ;
-    this.rainLines.position.set(centerX, 0, centerZ);
-
-    const windDriftX = -1.6 * dt;
-    const dropSpeed = 21 * dt;
-    for (let i = 0; i < this.rainCount; i++) {
-      const idx = i * 6;
-      let xBottom = arr[idx + 3] + windDriftX;
-      let yBottom = arr[idx + 4] - dropSpeed;
-      if (yBottom < 0.05) {
-        yBottom = 15 + Math.random() * 4;
-        xBottom = (Math.random() - 0.5) * 38;
-      } else if (xBottom < -19) {
-        xBottom += 38;
-      }
-      arr[idx] = xBottom + 0.14;
-      arr[idx + 1] = yBottom + 0.72;
-      arr[idx + 3] = xBottom;
-      arr[idx + 4] = yBottom;
-    }
-    posAttr.needsUpdate = true;
-  }
-
   private updateCamera(dt: number): void {
     this.getDesiredCameraTarget(_vecA, _vecB);
     const damp = 1 - Math.exp(-7.5 * dt);
@@ -3956,6 +4058,9 @@ export class JapaEngine {
       dynamicWeatherEnabled: this.weatherCycleState.dynamicWeatherEnabled,
       weather: this.weather,
       fogEnabled: this.fogEnabled,
+      heatHazeEnabled: this.heatHazeEnabled,
+      weatherCondition: this.weatherCycleState.condition,
+      weatherConditionLabel: getWeatherConditionLabel(this.weatherCycleState.condition),
       cameraMode: this.cameraMode,
       nearbyInteractable: this.nearbyInteractable
         ? {
@@ -4119,10 +4224,7 @@ export class JapaEngine {
       this.district.dispose();
       this.district = null;
     }
-    if (this.rainLines) {
-      this.rainLines.geometry.dispose();
-      (this.rainLines.material as THREE.Material).dispose();
-    }
+    this.weatherEffects?.dispose();
     this.questBeacon?.dispose();
     this.questBeacon = null;
     this.skyDome?.dispose();
